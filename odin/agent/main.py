@@ -9,3 +9,8 @@ while True:
     text = input("You: ") #takes in ur input
     if text.strip().lower() in ("bye", "exit", "quit"):
         break
+    #allows odin to remeber out convo
+    messages.append({"role" : "user", "content": text})
+    reply = chat(messages)
+    print("ODIN:", reply["content"])
+    messages.append(reply)
