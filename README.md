@@ -10,6 +10,32 @@ Built from scratch: no LangChain, no assistant frameworks. Every model it uses i
 
 > 🚧 Work in progress. See the [roadmap](#roadmap).
 
+## At a glance
+
+- 🗣️ **Talks first.** Watches your calendar, email, and projects, and speaks up when something matters.
+- ⏱️ **Picks the right moment.** Stays quiet while you're on a call or focused, and saves low-priority news for a natural break.
+- 🤝 **Keeps your promises.** Catches "I'll send it by Friday" in what you write and reminds you before the deadline.
+- ❓ **Explains itself.** Ask "why did you tell me that?" and it shows exactly what triggered it.
+- 📉 **Learns when to shut up.** "Not now" and ignored messages tune it over time.
+- 📊 **Measured.** Publishes how often it speaks when it shouldn't (precision/recall).
+- 🔒 **Free and local.** Runs on your own Mac with open models. No cloud, no API costs.
+- 🛠️ **From scratch.** No LangChain or agent frameworks.
+
+## Model
+
+ODIN runs on **[Qwen3 4B Instruct](https://ollama.com/library/qwen3)** through [Ollama](https://ollama.com): free, open-weight, and fully local.
+
+Why this model:
+- **Runs on an 8 GB laptop.** A quantized 4B model uses about 2.5 GB of memory, so it fits beside the rest of the system.
+- **Good at tool calling.** The agent loop depends on the model picking the right tool and returning valid JSON.
+- **Fast enough for voice.** Small models start replying quickly, which helps reach the < 1 s response target.
+
+```bash
+ollama pull qwen3:4b-instruct
+```
+
+Have more RAM? You can swap in a bigger model (for example `qwen3:8b`) by changing `MODEL` in `odin/agent/llm.py`.
+
 ---
 
 ## Prior work, and where ODIN fits
