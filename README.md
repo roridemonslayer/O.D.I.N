@@ -16,7 +16,7 @@ Built from scratch: no LangChain, no assistant frameworks. Every model it uses i
 - ⏱️ **Picks the right moment.** Stays quiet while you're on a call or focused, and saves low-priority news for a natural break.
 - 🤝 **Keeps your promises.** Catches "I'll send it by Friday" in what you write and reminds you before the deadline.
 - ❓ **Explains itself.** Ask "why did you tell me that?" and it shows exactly what triggered it.
-- 📉 **Learns when to shut up.** "Not now" and ignored messages tune it over time.
+- 📉 **Learns when to speak and when not to.** "Not now" and ignored messages tune it over time.
 - 📊 **Measured.** Publishes how often it speaks when it shouldn't (precision/recall).
 - 🔒 **Free and local.** Runs on your own Mac with open models. No cloud, no API costs.
 - 🛠️ **From scratch.** No LangChain or agent frameworks.
@@ -75,7 +75,7 @@ ODIN reads what you wrote (sent emails, notes) for commitments like *"I'll email
 ### 4. "Why did you tell me that?"
 Every proactive message keeps a reason trace: which watcher fired, the score, and the interruptibility check. Ask "why?" and ODIN tells you exactly why it spoke.
 
-### 5. It learns when to shut up
+### 5. It learns when to speak and when not to
 "Not now," "don't tell me about that again," and ignored messages all get logged. The threshold and timing adjust per topic.
 
 ### 6. Pushback
