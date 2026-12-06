@@ -8,7 +8,7 @@ Most assistants wait for you to speak. ODIN watches your calendar, inbox, and pr
 
 Built from scratch: no LangChain, no assistant frameworks. Every model it uses is studied and documented in [RESEARCH.md](RESEARCH.md).
 
-> 🚧 Work in progress. See the [roadmap](#roadmap).
+> 🚧 Work in progress. 
 
 ## At a glance
 
@@ -99,7 +99,7 @@ A small model trained on my own recordings, not a downloaded "Hey Jarvis."
 Facts about you live in plain records you can read, edit, and delete.
 
 ### 10. Everything else a complete assistant does
-ODIN also covers what the best local assistants do: it joins conversations in the room ("Odin, what do you think?"), keeps knowledge-graph memory and a daily diary, removes sensitive info before saving, uses web/screen/file/MCP tools, does dictation, has a text chat window and a task queue, and comes as a desktop app. All of it is reimplemented from scratch (see Phases 8–12).
+ODIN also covers what the best local assistants do: it joins conversations in the room ("Odin, what do you think?"), keeps knowledge-graph memory and a daily diary, removes sensitive info before saving, uses web/screen/file/MCP tools, does dictation, has a text chat window and a task queue, and comes as a desktop app. All of it is reimplemented from scratch.
 
 ---
 
@@ -128,93 +128,6 @@ mic → wake word → speech-to-text ─▶ agent (LLM + tools + memory) ─▶ 
 | Feedback | `odin/proactive/feedback.py` | Learn from "not now" |
 | Audio | `odin/audio/` | Wake word, speech-to-text, text-to-speech |
 | Benchmarks | `bench/` | Proactive precision/recall, latency, wake word false triggers |
-
----
-
-## Roadmap
-
-Each phase starts with research ([RESEARCH.md](RESEARCH.md)) and ends with notes on what I learned.
-
-### Phase 0: research
-- [ ] How LLMs generate text (tokens, context, temperature, quantization)
-- [ ] How tool calling works in raw JSON
-- [ ] Interruptibility research (see RESEARCH.md §7)
-
-### Phase 1: the brain (text only)
-- [ ] Agent loop that calls Ollama and parses tool calls
-- [ ] Tools: current time, open an app, play/pause music
-- [ ] Command-line chat
-
-### Phase 2: memory
-- [ ] Save, recall, and forget facts
-- [ ] "What do you know about me?"
-
-### Phase 3: talks first ⭐
-- [ ] Event format plus a calendar watcher
-- [ ] Scorer with a threshold
-- [ ] Reason traces and "why did you tell me that?"
-- [ ] Email watcher
-- [ ] Promise catcher
-
-### Phase 4: the right moment ⭐
-- [ ] Interruptibility signals: call detection, typing rate, front app
-- [ ] Queue low-priority messages for the next break
-- [ ] Feedback log; threshold learns per topic
-- [ ] Pushback rules
-
-### Phase 5: proactive benchmark ⭐
-- [ ] Simulated-day generator with labeled events
-- [ ] Precision/recall script
-- [ ] Publish results in this README
-
-### Phase 6: voice
-- [ ] Push-to-talk speech-to-text
-- [ ] Text-to-speech, streamed sentence by sentence
-- [ ] Speak proactive messages out loud
-- [ ] Echo cancellation (so it doesn't hear itself)
-
-### Phase 7: wake word
-- [ ] Record samples, train a small model
-- [ ] Say "Odin" anywhere in a sentence, not only at the start
-- [ ] Measure false triggers per hour
-
-**🎬 Demo milestone:** at this point ODIN talks first, out loud, at the right moment. Record the demo video here.
-
-### Phase 8: in the room
-- [ ] Short rolling transcript of nearby speech, temporary and never saved
-- [ ] "Odin, what do you think?" uses the recent conversation as context
-- [ ] Auto-pause listening when a call starts (reuses Phase 4 call detection)
-
-### Phase 9: deep memory
-- [ ] Knowledge graph: people, places, plans, and how they connect
-- [ ] Daily diary summarizing conversations
-- [ ] Hybrid search over memory: keyword + vector (from kestrel)
-- [ ] Remove sensitive info (passwords, card numbers) before saving
-- [ ] Memory viewer
-
-### Phase 10: more tools
-- [ ] Web search and fetch
-- [ ] Weather, location
-- [ ] Read the screen (screenshot → text)
-- [ ] File access
-- [ ] MCP client, so any MCP server plugs in (smart home, GitHub, Slack)
-
-### Phase 11: everyday use
-- [ ] Hold-a-key dictation into any app
-- [ ] Text chat window that shares the voice conversation and memory
-- [ ] Task queue: hand ODIN a long job and check back later
-- [ ] Low power mode
-
-### Phase 12: the app
-- [ ] Desktop face/orb that reacts when ODIN listens, thinks, or wants to talk
-- [ ] Setup wizard (pick models, mic)
-- [ ] Settings window
-- [ ] Packaged Mac app
-
-### Phase 13: prove it
-- [ ] Reply-quality evals (does it answer well, call the right tool)
-- [ ] Proactive benchmark results (Phase 5) published side by side
-- [ ] Latency numbers for every stage
 
 ---
 
