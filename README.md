@@ -4,7 +4,7 @@
 
 A personal voice assistant that **talks first, at the right moment**.
 
-Most assistants wait for you to speak. ODIN watches your calendar, inbox, and projects, and speaks up when something matters: *"Your 1:1 is in 20 minutes and it's across the building."* It also decides **when** you can be interrupted. It won't cut in while you're on a call or deep in focus, and it can always tell you **why** it spoke.
+Most assistants wait for you to speak. ODIN watches over everything you give it access to (your calendar, messages, screen, even the video you're watching), and speaks up when something matters: *"Your 1:1 is in 20 minutes and it's across the building."* It also decides **when** you can be interrupted. It won't cut in while you're on a call or deep in focus, and it can always tell you **why** it spoke.
 
 Built from scratch: no LangChain, no assistant frameworks. Every model it uses is studied and documented in [RESEARCH.md](RESEARCH.md).
 
@@ -20,6 +20,19 @@ Built from scratch: no LangChain, no assistant frameworks. Every model it uses i
 - 📊 **Measured.** Publishes how often it speaks when it shouldn't (precision/recall).
 - 🔒 **Free and local.** Runs on your own Mac with open models. No cloud, no API costs.
 - 🛠️ **From scratch.** No LangChain or agent frameworks.
+
+## What ODIN will be able to do
+
+The goal is one assistant that sees what you see and handles the busywork:
+
+- 🎬 **Watch with you.** Look at the video you're watching and answer questions about it or summarize it.
+- 📞 **Handle calls.** Hang up or decline a call for you, and stay responsive while you're on the phone.
+- 🎵 **Control your music.** Play, pause, and queue songs on Spotify.
+- 🌐 **Run your browser.** Open tabs, find pages, and pull up what you need.
+- 📅 **Know your day.** Read your calendar, email, and messages, and remind you before things slip.
+- 🖥️ **Read your screen.** Understand what's in front of you and help with it.
+
+You choose what ODIN can access. Everything runs locally, so your data stays on your machine.
 
 ## Model
 
