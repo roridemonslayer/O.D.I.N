@@ -12,6 +12,8 @@ Built from scratch: no LangChain, no assistant frameworks. Every model it uses i
 
 ## At a glance
 
+What ODIN is being built to do:
+
 - 🗣️ **Talks first.** Watches your calendar, email, and projects, and speaks up when something matters.
 - ⏱️ **Picks the right moment.** Stays quiet while you're on a call or focused, and saves low-priority news for a natural break.
 - 🤝 **Keeps your promises.** Catches "I'll send it by Friday" in what you write and reminds you before the deadline.
@@ -42,10 +44,6 @@ Why this model:
 - **Runs on an 8 GB laptop.** A quantized 4B model uses about 2.5 GB of memory, so it fits beside the rest of the system.
 - **Good at tool calling.** The agent loop depends on the model picking the right tool and returning valid JSON.
 - **Fast enough for voice.** Small models start replying quickly, which helps reach the < 1 s response target.
-
-```bash
-ollama pull qwen3:4b-instruct
-```
 
 Have more RAM? You can swap in a bigger model (for example `qwen3:8b`) by changing `MODEL` in `odin/agent/llm.py`.
 
@@ -127,6 +125,8 @@ mic → wake word → speech-to-text ─▶ agent (LLM + tools + memory) ─▶ 
                                                   ▲
                                    feedback log ("not now", "why?") ──▶ scorer learns
 ```
+
+The planned architecture. Only `odin/agent/` exists so far; the rest gets built phase by phase.
 
 | Part | Folder | Job |
 |---|---|---|
