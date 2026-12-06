@@ -131,9 +131,26 @@ mic → wake word → speech-to-text ─▶ agent (LLM + tools + memory) ─▶ 
 
 ---
 
-## Rules for this project
-1. No agent or assistant frameworks. If it's core, write it.
-2. No line I can't explain. If I don't understand it, it doesn't get merged.
-3. Every feature gets a number.
-4. Silence is the default. Speaking has to earn it.
-5. Learn from other projects, never copy their code. Ideas are free; code has licenses.
+## Try it
+
+ODIN is early. Right now you can chat with it in your terminal, and it remembers the conversation.
+
+**You need:** a Mac or Linux machine, Python 3.10+, and [Ollama](https://ollama.com). No API keys and no extra Python packages.
+
+```bash
+# 1. Get the model (free, runs locally)
+ollama pull qwen3:4b-instruct
+
+# 2. Get ODIN
+git clone https://github.com/roridemonslayer/odin.git
+cd odin/odin/agent
+
+# 3. Talk to it
+python3 main.py
+```
+
+Make sure Ollama is running first (open the Ollama app or run `ollama serve`).
+
+## Contributing
+
+Ideas, bug reports, and feedback are welcome. Open an issue or start a discussion. Watch the repo to follow along as ODIN learns to talk first.
