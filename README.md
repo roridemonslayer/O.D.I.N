@@ -8,7 +8,7 @@ Most assistants wait for you to speak. ODIN watches your calendar, inbox, and pr
 
 Built from scratch: no LangChain, no assistant frameworks. Every model it uses is studied and documented in [RESEARCH.md](RESEARCH.md).
 
-> 🚧 Work in progress. 
+> 🚧 In development. Not ready to try yet. 
 
 ## At a glance
 
@@ -131,26 +131,8 @@ mic → wake word → speech-to-text ─▶ agent (LLM + tools + memory) ─▶ 
 
 ---
 
-## Try it
+## Status
 
-ODIN is early. Right now you can chat with it in your terminal, and it remembers the conversation.
+🚧 **ODIN is still in development and not ready to try yet.** Setup instructions will be added once the first version is ready.
 
-**You need:** a Mac or Linux machine, Python 3.10+, and [Ollama](https://ollama.com). No API keys and no extra Python packages.
-
-```bash
-# 1. Get the model (free, runs locally)
-ollama pull qwen3:4b-instruct
-
-# 2. Get ODIN
-git clone https://github.com/roridemonslayer/odin.git
-cd odin/odin/agent
-
-# 3. Talk to it
-python3 main.py
-```
-
-Make sure Ollama is running first (open the Ollama app or run `ollama serve`).
-
-## Contributing
-
-Ideas, bug reports, and feedback are welcome. Open an issue or start a discussion. Watch the repo to follow along as ODIN learns to talk first.
+Want to follow along? Star or watch the repo to see updates as ODIN learns to talk first. Ideas and feedback are welcome in the issues.
