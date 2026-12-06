@@ -1,5 +1,9 @@
 #here we are goign to do our looping
 from llm import chat
+import sys 
+sys.path.append("../tools")
+from time_tools import TIME_TOOL
+
 
 
 SYSTEM_PROMPT = """You are ODIN, a personal AI assistant that Rori built.
@@ -52,6 +56,6 @@ while True:
         break
     #allows odin to remeber out convo
     messages.append({"role" : "user", "content": text})
-    reply = chat(messages)
-    print("ODIN:", reply["content"])
+    reply = chat(messages, tools = [TIME_TOOL])
+    print(reply)
     messages.append(reply)
