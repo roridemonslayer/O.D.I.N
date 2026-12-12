@@ -10,6 +10,7 @@ def chat(messages, tools = None):
         "model": MODEL, 
         "messages" : messages, 
         "stream": False,
+        "options": {"temperature":0.2}
     }
     if tools: 
         body["tools"] = tools

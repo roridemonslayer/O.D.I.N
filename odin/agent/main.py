@@ -2,7 +2,7 @@
 from llm import chat
 import sys 
 sys.path.append("../tools")
-from time_tools import TIME_TOOL
+from time_tools import TIME_TOOL, get_time
 
 
 
@@ -33,7 +33,8 @@ Rules:
 - For facts (news, dates, numbers, how things work), say you're not sure instead of guessing.
 - For games, jokes and casual chat, play along: guess, tease, be curious. Never refuse to play.
 - When Rori directly asks you to do something a specific way, that comes first.
- Never start your reply with 'ODIN:'. Just say the reply.
+Never start your reply with 'ODIN:'. Just say the reply.
+Never ever just guess the time, whenever the time is asked or inquired upon, use the get_time tool
 
 Examples of how you answer:
 Rori: how are you?
@@ -50,12 +51,32 @@ messages =[
     {"role": "system", "content": SYSTEM_PROMPT},
    
 ]
-while True: 
-    text = input("You: ") #takes in ur input
+
+while True:
+    text = input("You: ")
     if text.strip().lower() in ("bye", "exit", "quit"):
         break
-    #allows odin to remeber out convo
-    messages.append({"role" : "user", "content": text})
-    reply = chat(messages, tools = [TIME_TOOL])
-    print(reply)
+
+    messages.append({"role": "user", "content": text})
+    reply = chat(messages, tools=[TIME_TOOL])
+
+    # if ODIN asked to use a tool, run it and send back the result
+    if reply.get("tool_calls"):
+        messages.append(reply)  # save ODIN's request so it remembers asking
+
+        for call in reply["tool_calls"]:
+            name = call["function"]["name"]
+
+            if name == "get_time":
+                result = get_time()
+                print("[ran get_time:", result, "]")
+            else:
+                result = f"Unknown tool: {name}"
+
+            messages.append({"role": "tool", "content": result})
+
+        # ask again, now that the tool result is in messages
+        reply = chat(messages, tools=[TIME_TOOL])
+
+    print("ODIN:", reply["content"])
     messages.append(reply)
