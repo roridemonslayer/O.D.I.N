@@ -2,7 +2,7 @@
 from llm import chat
 import sys 
 sys.path.append("../tools")
-from time_tools import TIME_TOOL, get_time
+from time_tools import TIME_TOOL, get_time, DATE_TOOL, get_date
 
 
 
@@ -34,7 +34,8 @@ Rules:
 - For games, jokes and casual chat, play along: guess, tease, be curious. Never refuse to play.
 - When Rori directly asks you to do something a specific way, that comes first.
 Never start your reply with 'ODIN:'. Just say the reply.
-Never ever just guess the time, whenever the time is asked or inquired upon, use the get_time tool
+Never ever just guess the time, whenever the time is asked or inquired upon, use the get_time tool Never guess the date. Whenever Rori asks the day, date, month or year, use the get_date tool, and answer only what was asked: "what day is it" gets just the weekday, "what's the date" gets the month and day, and include the year only if asked.
+
 
 Examples of how you answer:
 Rori: how are you?
@@ -49,8 +50,13 @@ ODIN: Good. I'll admit I'm a little relieved."""
 
 messages =[
     {"role": "system", "content": SYSTEM_PROMPT},
+
    
 ]
+TOOLS =   {
+    "get_time":get_time,
+    "get_date" : get_date,
+}
 
 while True:
     text = input("You: ")
@@ -58,7 +64,7 @@ while True:
         break
 
     messages.append({"role": "user", "content": text})
-    reply = chat(messages, tools=[TIME_TOOL])
+    reply = chat(messages, tools=[TIME_TOOL, DATE_TOOL])
 
     # if ODIN asked to use a tool, run it and send back the result
     if reply.get("tool_calls"):
@@ -67,16 +73,16 @@ while True:
         for call in reply["tool_calls"]:
             name = call["function"]["name"]
 
-            if name == "get_time":
-                result = get_time()
-                print("[ran get_time:", result, "]")
+            if name in TOOLS :
+                result = TOOLS[name]()
+                print("[ran", name + ":", result, "]")
             else:
                 result = f"Unknown tool: {name}"
 
             messages.append({"role": "tool", "content": result})
 
         # ask again, now that the tool result is in messages
-        reply = chat(messages, tools=[TIME_TOOL])
+        reply = chat(messages, tools=[TIME_TOOL, DATE_TOOL])
 
     print("ODIN:", reply["content"])
     messages.append(reply)
