@@ -70,6 +70,7 @@ TOOL_SCHEMAS = [TIME_TOOL, DATE_TOOL, OPEN_APP_TOOL, MUSIC_TOOL, PLAY_SONG_TOOL,
 MAX_STEPS = 5
 PLAY_TOOLS = ("play_song", "play_artist")
 MUSIC_TOOLS = PLAY_TOOLS + ("music",)
+EXTRA_WORDS = {"and", "then", "also", "plus", ","}  # hints that Rori asked for more than one thing
 NOW = "Spotify is now "  # how every music result starts when it worked
 
 
@@ -118,7 +119,8 @@ while True:
 
         # if music was all Rori asked for and it worked, just say so. Skipping the
         # second trip to the model saves a few seconds, and it can't get it wrong.
-        if all(name in MUSIC_TOOLS and result.startswith(NOW) for name, result in results):
+        one_request = not EXTRA_WORDS & set(text.lower().replace(",", " , ").split())
+        if one_request and all(name in MUSIC_TOOLS and result.startswith(NOW) for name, result in results):
             now = results[-1][1].removeprefix(NOW).replace("Rori's", "your")
             reply = {"role": "assistant", "content": now[0].upper() + now[1:]}
             break
