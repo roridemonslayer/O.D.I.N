@@ -3,6 +3,7 @@ from llm import chat
 import sys 
 sys.path.append("../tools")
 from time_tools import TIME_TOOL, get_time, DATE_TOOL, get_date
+from app_tools import OPEN_APP_TOOL, open_app
 
 
 
@@ -56,7 +57,23 @@ messages =[
 TOOLS =   {
     "get_time":get_time,
     "get_date" : get_date,
+    "open_app": open_app,
 }
+TOOL_SCHEMAS = [TIME_TOOL, DATE_TOOL, OPEN_APP_TOOL]
+
+MAX_STEPS = 5
+
+
+def run_tool(name, args):
+    if name not in TOOLS:
+        return f"Unknown tool: {name}"
+    try:
+        # **args turns {"name": "Spotify"} into name="Spotify"
+        return TOOLS[name](**(args or {}))
+    except Exception as error:
+        # tell the model what broke so it can try again, instead of crashing
+        return f"{name} failed: {error}"
+
 
 while True:
     text = input("You: ")
@@ -64,25 +81,25 @@ while True:
         break
 
     messages.append({"role": "user", "content": text})
-    reply = chat(messages, tools=[TIME_TOOL, DATE_TOOL])
+    reply = chat(messages, tools=TOOL_SCHEMAS)
 
-    # if ODIN asked to use a tool, run it and send back the result
-    if reply.get("tool_calls"):
+    # keep going while ODIN asks for tools, up to MAX_STEPS so it can't loop forever
+    steps = 0
+    while reply.get("tool_calls") and steps < MAX_STEPS:
+        steps += 1
         messages.append(reply)  # save ODIN's request so it remembers asking
 
         for call in reply["tool_calls"]:
             name = call["function"]["name"]
+            result = run_tool(name, call["function"].get("arguments"))
+            print("[ran", name + ":", result, "]")
+            messages.append({"role": "tool", "tool_name": name, "content": result})
 
-            if name in TOOLS :
-                result = TOOLS[name]()
-                print("[ran", name + ":", result, "]")
-            else:
-                result = f"Unknown tool: {name}"
+        # ask again, now that the tool results are in messages
+        reply = chat(messages, tools=TOOL_SCHEMAS)
 
-            messages.append({"role": "tool", "content": result})
-
-        # ask again, now that the tool result is in messages
-        reply = chat(messages, tools=[TIME_TOOL, DATE_TOOL])
+    if reply.get("tool_calls"):  # hit the limit and still wanted more tools
+        reply = {"role": "assistant", "content": "I got stuck on that one, so I stopped."}
 
     print("ODIN:", reply["content"])
     messages.append(reply)
