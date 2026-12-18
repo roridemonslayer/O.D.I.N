@@ -1,5 +1,6 @@
 import subprocess  # lets Python run terminal commands
 import time
+from difflib import SequenceMatcher  # scores how alike two pieces of text are
 from urllib.parse import quote  # makes text safe to put in a link (spaces become %20)
 
 from screen import everything, read_app
@@ -56,16 +57,10 @@ def music(action):
     return f"Tried to {action}, but Spotify says it is {state or 'not responding'}."
 
 
-# Spotify only shares what's on its screen if it STARTS with this setting
-SHARE_SCREEN = "--force-renderer-accessibility"
-
 # versions nobody means unless they say so
 REMAKES = ("karaoke", "instrumental", "backing version", "vocal version", "tribute",
            "cover", "made popular by", "in the style of", "originally performed",
            "slowed", "sped up", "lofi", "lo-fi")
-
-asked_to_restart = False  # so ODIN can't restart Spotify without really asking first
-
 
 def wait_until(check, seconds):
     # keep checking until it's true, instead of guessing how long to sleep
@@ -78,24 +73,14 @@ def wait_until(check, seconds):
     return None
 
 
-def spotify_command():
-    # how Spotify was started, or "" if it's closed
-    pid = subprocess.run(["pgrep", "-x", "Spotify"], capture_output=True, text=True).stdout.strip()
-    if not pid:
-        return ""
-    return subprocess.run(["ps", "-o", "args=", "-p", pid.split()[0]], capture_output=True, text=True).stdout
-
-
-def open_spotify():
-    """Open Spotify so ODIN can read its screen. If it's already open, just switch to it."""
-    return subprocess.run(["open", "-a", "Spotify", "--args", SHARE_SCREEN], capture_output=True).returncode == 0
-
-
-def restart_spotify():
-    run_applescript('tell application "Spotify" to quit')
-    if not wait_until(lambda: not spotify_command(), 15):
-        return False
-    return open_spotify()
+def show_labels():
+    """Ask Spotify to share the names of what's on its screen, like a screen reader would."""
+    # this works while Spotify is running, so it never has to restart
+    run_applescript(
+        'tell application "System Events" to tell process "Spotify"'
+        ' to set value of attribute "AXEnhancedUserInterface" to true'
+    )
+    return any(item["role"] == "AXLink" for item in everything(read_app("Spotify")))
 
 
 def simplify(text):
@@ -134,35 +119,25 @@ def pick_song(songs, title, artist):
             return False
         if by and not any(by in simplify(a) or simplify(a) in by for a in song["artists"] if simplify(a)):
             return False
-        return wanted in name
+        # close enough counts too, so a typo like "hoottie" still finds "hootie"
+        return wanted in name or SequenceMatcher(None, wanted, name).ratio() > 0.8
 
     matches = [song for song in songs if fits(song)]
     exact = [song for song in matches if simplify(song["title"]) == wanted]
     return (exact or matches or [None])[0]
 
 
-def play_song(title, artist="", restart_ok=False):
-    global asked_to_restart
+def play_song(title, artist=""):
     search = f"{title} {artist}".strip()
     link = "spotify:search:" + quote(search, safe="")
     press_play = f"Spotify's search for {search} is open, but nothing new is playing and you can't start it. Tell Rori to press play on it in Spotify."
 
-    # 1. make sure Spotify is open in a way ODIN can read
-    command = spotify_command()
-    if not command:
-        if not open_spotify():
-            return "Couldn't open Spotify. It may not be installed."
-    elif SHARE_SCREEN not in command:
-        playing = now_playing()[0] == "playing"
-        if playing and not (restart_ok and asked_to_restart):
-            asked_to_restart = True
-            return ("Nothing new is playing yet. Spotify has to restart first, which stops the current song. "
-                    "Ask Rori if that's okay. If yes, call play_song again with restart_ok true.")
-        if not restart_spotify():
-            return "Couldn't restart Spotify, so nothing new is playing."
-    asked_to_restart = False
-    if SHARE_SCREEN not in command:  # just opened, so let its first page load
-        wait_until(lambda: any(x["role"] == "AXLink" for x in everything(read_app("Spotify"))), 30)
+    # 1. open Spotify (or switch to it) and get it to share what's on its screen
+    if subprocess.run(["open", "-a", "Spotify"], capture_output=True).returncode != 0:
+        return "Couldn't open Spotify. It may not be installed."
+    if not wait_until(show_labels, 30):
+        subprocess.run(["open", link], capture_output=True)
+        return press_play
 
     # 2. search, and read the results until there's a match or the page stops changing
     subprocess.run(["open", link], capture_output=True)
@@ -220,7 +195,6 @@ PLAY_SONG_TOOL = {
             "properties": {
                 "title": {"type": "string", "description": "Only the song's name, e.g. Passionfruit"},
                 "artist": {"type": "string", "description": "The artist, if Rori said one, e.g. Drake"},
-                "restart_ok": {"type": "boolean", "description": "Only true after Rori says yes to restarting Spotify"},
             },
             "required": ["title"],
         },

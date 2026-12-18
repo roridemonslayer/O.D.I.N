@@ -1,11 +1,7 @@
 import subprocess  # lets Python run terminal commands
 
-from music_tools import open_spotify
-
 
 def open_app(name):
-    if name.strip().lower() == "spotify" and open_spotify():  # opened so ODIN can read its screen
-        return "Opened Spotify."
     # same as typing `open -a Spotify` in the terminal
     result = subprocess.run(["open", "-a", name], capture_output=True)
     if result.returncode == 0:  # 0 = success, anything else = failed
