@@ -47,6 +47,8 @@ def music(action):
     state, track = now_playing()
     while state != wanted and time.time() < deadline:
         time.sleep(0.2)
+        if action in ("play", "pause"):  # Spotify can miss these while a song loads, and repeating is safe
+            run_applescript(f'tell application "Spotify" to {ACTIONS[action]}')
         state, track = now_playing()
 
     if state == wanted:
