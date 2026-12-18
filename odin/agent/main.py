@@ -4,6 +4,7 @@ import sys
 sys.path.append("../tools")
 from time_tools import TIME_TOOL, get_time, DATE_TOOL, get_date
 from app_tools import OPEN_APP_TOOL, open_app
+from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song
 
 
 
@@ -58,8 +59,10 @@ TOOLS =   {
     "get_time":get_time,
     "get_date" : get_date,
     "open_app": open_app,
+    "music": music,
+    "play_song": play_song,
 }
-TOOL_SCHEMAS = [TIME_TOOL, DATE_TOOL, OPEN_APP_TOOL]
+TOOL_SCHEMAS = [TIME_TOOL, DATE_TOOL, OPEN_APP_TOOL, MUSIC_TOOL, PLAY_SONG_TOOL]
 
 MAX_STEPS = 5
 
