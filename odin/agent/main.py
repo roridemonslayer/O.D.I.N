@@ -68,6 +68,9 @@ TOOLS =   {
 TOOL_SCHEMAS = [TIME_TOOL, DATE_TOOL, OPEN_APP_TOOL, MUSIC_TOOL, PLAY_SONG_TOOL, PLAY_ARTIST_TOOL]
 
 MAX_STEPS = 5
+PLAY_TOOLS = ("play_song", "play_artist")
+MUSIC_TOOLS = PLAY_TOOLS + ("music",)
+NOW = "Spotify is now "  # how every music result starts when it worked
 
 
 def run_tool(name, args):
@@ -95,15 +98,30 @@ while True:
 
     # keep going while ODIN asks for tools, up to MAX_STEPS so it can't loop forever
     steps = 0
+    started = None  # the song a play tool started for this message
     while reply.get("tool_calls") and steps < MAX_STEPS:
         steps += 1
         messages.append(reply)  # save ODIN's request so it remembers asking
 
+        results = []
         for call in reply["tool_calls"]:
             name = call["function"]["name"]
-            result = run_tool(name, call["function"].get("arguments"))
-            print("[ran", name + ":", result, "]")
+            if name in PLAY_TOOLS and started:
+                result = started  # the model asked twice, but only one song can play
+            else:
+                result = run_tool(name, call["function"].get("arguments"))
+                print("[ran", name + ":", result, "]")
+                if name in PLAY_TOOLS and result.startswith(NOW):
+                    started = result
+            results.append((name, result))
             messages.append({"role": "tool", "tool_name": name, "content": result})
+
+        # if music was all Rori asked for and it worked, just say so. Skipping the
+        # second trip to the model saves a few seconds, and it can't get it wrong.
+        if all(name in MUSIC_TOOLS and result.startswith(NOW) for name, result in results):
+            now = results[-1][1].removeprefix(NOW).replace("Rori's", "your")
+            reply = {"role": "assistant", "content": now[0].upper() + now[1:]}
+            break
 
         # ask again, now that the tool results are in messages
         reply = chat(messages, tools=TOOL_SCHEMAS)
