@@ -5,6 +5,7 @@ sys.path.append("../tools")
 from time_tools import TIME_TOOL, get_time, DATE_TOOL, get_date
 from app_tools import OPEN_APP_TOOL, open_app
 from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song
+from permissions import ask_for_accessibility
 
 
 
@@ -77,6 +78,10 @@ def run_tool(name, args):
         # tell the model what broke so it can try again, instead of crashing
         return f"{name} failed: {error}"
 
+
+# ODIN still works without this, it just can't click things
+if not ask_for_accessibility():
+    print("To let ODIN click things, choose Open System Settings in the popup and switch on the app you're running ODIN from.")
 
 while True:
     text = input("You: ")
