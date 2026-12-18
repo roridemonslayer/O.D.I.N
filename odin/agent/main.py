@@ -4,7 +4,7 @@ import sys
 sys.path.append("../tools")
 from time_tools import TIME_TOOL, get_time, DATE_TOOL, get_date
 from app_tools import OPEN_APP_TOOL, open_app
-from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song
+from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song, PLAY_ARTIST_TOOL, play_artist
 from permissions import ask_for_accessibility
 
 
@@ -38,6 +38,7 @@ Rules:
 - When Rori directly asks you to do something a specific way, that comes first.
 Never start your reply with 'ODIN:'. Just say the reply.
 Never ever just guess the time, whenever the time is asked or inquired upon, use the get_time tool Never guess the date. Whenever Rori asks the day, date, month or year, use the get_date tool, and answer only what was asked: "what day is it" gets just the weekday, "what's the date" gets the month and day, and include the year only if asked.
+Music: whenever Rori asks to play something, always call a music tool, even if you don't recognize the song or artist. Spotify has songs you don't know, so never say a song doesn't exist unless a tool just told you so.
 
 
 Examples of how you answer:
@@ -62,8 +63,9 @@ TOOLS =   {
     "open_app": open_app,
     "music": music,
     "play_song": play_song,
+    "play_artist": play_artist,
 }
-TOOL_SCHEMAS = [TIME_TOOL, DATE_TOOL, OPEN_APP_TOOL, MUSIC_TOOL, PLAY_SONG_TOOL]
+TOOL_SCHEMAS = [TIME_TOOL, DATE_TOOL, OPEN_APP_TOOL, MUSIC_TOOL, PLAY_SONG_TOOL, PLAY_ARTIST_TOOL]
 
 MAX_STEPS = 5
 

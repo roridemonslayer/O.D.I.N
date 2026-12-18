@@ -1,9 +1,10 @@
+import random
 import subprocess  # lets Python run terminal commands
 import time
 from difflib import SequenceMatcher  # scores how alike two pieces of text are
 from urllib.parse import quote  # makes text safe to put in a link (spaces become %20)
 
-from screen import everything, read_app
+from screen import everything, press, read_app
 
 # what the model can ask for -> what Spotify calls it
 ACTIONS = {
@@ -80,7 +81,7 @@ def show_labels():
         'tell application "System Events" to tell process "Spotify"'
         ' to set value of attribute "AXEnhancedUserInterface" to true'
     )
-    return any(item["role"] == "AXLink" for item in everything(read_app("Spotify")))
+    return any(item["role"] == "AXLink" for item in read_spotify())
 
 
 def simplify(text):
@@ -89,10 +90,18 @@ def simplify(text):
     return " ".join("".join(c for c in text if c.isalnum() or c.isspace()).split())
 
 
+def read_spotify():
+    """Everything on Spotify's screen, as one flat list."""
+    windows = read_app("Spotify")
+    if not windows:  # a full-screen Spotify can't be read once you switch away, so switch back
+        subprocess.run(["open", "-a", "Spotify"], capture_output=True)
+    return list(everything(windows))
+
+
 def read_results(search):
     """The songs on Spotify's search page, top result first."""
     page_name = simplify("Search for " + search.replace(" ", "+"))
-    for item in everything(read_app("Spotify")):
+    for item in read_spotify():
         if item["role"] == "AXGroup" and simplify(item["name"]).startswith(page_name):
             songs = []
             for row in everything([item]):
@@ -170,6 +179,90 @@ def play_song(title, artist=""):
     return f"Spotify is now playing: {track}." if track else press_play
 
 
+def find_artist(artist):
+    """The artist's Spotify ID from the search page, or None."""
+    page_name = simplify("Search for " + artist.replace(" ", "+"))
+    for item in read_spotify():
+        if item["role"] == "AXGroup" and simplify(item["name"]).startswith(page_name):
+            for link in everything([item]):
+                alike = SequenceMatcher(None, simplify(link["name"]), simplify(artist)).ratio()
+                if "/artist/" in link["url"] and alike > 0.8:
+                    return link["url"].split("/artist/")[1].split("/")[0].split("?")[0]
+    return None
+
+
+def song_buttons(items):
+    # every song in a list has a button named like "Play Digital Bath by Deftones"
+    # skip the library sidebar, or "Play Call Me by Your Name" looks like a song too
+    tables = [x for x in items if x["role"] == "AXTable" and x["name"] != "Your Library"]
+    rows = [x for x in everything(tables) if x["role"] == "AXRow"]
+    buttons = [x for row in rows for x in everything([row]) if x["role"] == "AXButton"]
+    return [b for b in buttons if b["name"].startswith("Play ") and " by " in b["name"]]
+
+
+def play_artist(artist, liked_only=False):
+    if subprocess.run(["open", "-a", "Spotify"], capture_output=True).returncode != 0:
+        return "Couldn't open Spotify. It may not be installed."
+    if not wait_until(show_labels, 30):
+        return f"Couldn't see Spotify's screen, so ODIN doesn't know if {artist} is there. Nothing new is playing. Tell Rori to keep Spotify in front and ask again."
+
+    # 1. search for the artist to get their ID
+    subprocess.run(["open", "spotify:search:" + quote(artist, safe="")], capture_output=True)
+    artist_id = wait_until(lambda: find_artist(artist), 8)
+    if not artist_id:
+        return f"Couldn't find an artist called {artist}. Nothing new is playing."
+
+    # 2. open their page, and wait until it stops changing
+    subprocess.run(["open", "spotify:artist:" + artist_id], capture_output=True)
+    before = 0
+
+    def artist_page():
+        nonlocal before
+        items = read_spotify()
+        here = any(x["name"].startswith("Listen to ") for x in items) and any(x["name"] == "Popular" for x in items)
+        done = here and song_buttons(items) and len(items) == before
+        before = len(items)
+        return items if done else None
+
+    page = wait_until(artist_page, 12)
+    if not page:
+        return f"Couldn't read {artist}'s page, so nothing new is playing."
+    buttons = song_buttons(page)
+
+    # 3. for liked songs, click through to the list of ones Rori has liked
+    if liked_only:
+        liked = next((x for x in page if x["url"].endswith(f"/artist/{artist_id}/saved")), None)
+        if not liked:
+            return f"Rori has no liked songs by {artist}. Nothing new is playing. Offer to play one of their popular songs instead."
+        press("Spotify", liked)
+
+        def liked_page():
+            items = read_spotify()
+            here = any(x["name"].startswith("Liked Songs by ") for x in items)
+            return song_buttons(items) if here else None
+
+        buttons = wait_until(liked_page, 10)
+        if not buttons:
+            return f"Couldn't open Rori's liked songs by {artist}, so nothing new is playing."
+
+    # 4. press play on a random one. Spotify keeps going through the same list after it
+    button = random.choice(buttons)
+    if not press("Spotify", button):
+        return "Couldn't press play, so nothing new is playing."
+
+    # 5. check that it's really playing
+    title = simplify(button["name"].removeprefix("Play ").rsplit(" by ", 1)[0])
+
+    def started():
+        state, track = now_playing()
+        return track if state == "playing" and title in simplify(track) else None
+
+    track = wait_until(started, 6)
+    if not track:
+        return "Pressed play, but Spotify didn't start the song."
+    return f"Spotify is now playing: {track}" + (", from Rori's liked songs." if liked_only else ".")
+
+
 MUSIC_TOOL = {
     "type": "function",
     "function": {
@@ -189,7 +282,7 @@ PLAY_SONG_TOOL = {
     "type": "function",
     "function": {
         "name": "play_song",
-        "description": "Find a specific song in Spotify and play it. Always use this when Rori names a song, like 'play Passionfruit by Drake'.",
+        "description": "Find a specific song in Spotify and play it. Use this only when Rori names a song, like 'play Passionfruit by Drake'. If Rori only names an artist, use play_artist instead.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -197,6 +290,22 @@ PLAY_SONG_TOOL = {
                 "artist": {"type": "string", "description": "The artist, if Rori said one, e.g. Drake"},
             },
             "required": ["title"],
+        },
+    },
+}
+
+PLAY_ARTIST_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "play_artist",
+        "description": "Play music by an artist when Rori names an artist but no song, like 'play some Deftones' or 'play Deftones from my liked songs'.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "artist": {"type": "string", "description": "The artist's name, e.g. Deftones"},
+                "liked_only": {"type": "boolean", "description": "True only if Rori asks for their liked or saved songs"},
+            },
+            "required": ["artist"],
         },
     },
 }

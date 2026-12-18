@@ -1,7 +1,7 @@
 import ctypes  # lets Python call code built into macOS
 import subprocess
 
-# This file only LOOKS at apps. It uses Accessibility, the system screen readers use,
+# This file looks at apps and presses things in them. It uses Accessibility, the system screen readers use,
 # which describes a window as a tree: window > group > row > button...
 
 ax = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
@@ -13,6 +13,7 @@ UTF8 = 0x08000100
 for lib, name, gives, takes in [
     (ax, "AXUIElementCreateApplication", PTR, [ctypes.c_int]),
     (ax, "AXUIElementCopyAttributeValue", ctypes.c_int, [PTR, PTR, ctypes.POINTER(PTR)]),
+    (ax, "AXUIElementPerformAction", ctypes.c_int, [PTR, PTR]),
     (ax, "AXUIElementSetMessagingTimeout", ctypes.c_int, [PTR, ctypes.c_float]),
     (cf, "CFStringCreateWithCString", PTR, [PTR, ctypes.c_char_p, ctypes.c_uint32]),
     (cf, "CFStringGetCString", ctypes.c_bool, [PTR, ctypes.c_char_p, ctypes.c_long, ctypes.c_uint32]),
@@ -30,15 +31,18 @@ for lib, name, gives, takes in [
 
 NAMES = {
     n: cf.CFStringCreateWithCString(None, n.encode(), UTF8)
-    for n in ("AXRole", "AXDescription", "AXTitle", "AXValue", "AXURL", "AXChildren", "AXWindows")
+    for n in ("AXRole", "AXDescription", "AXTitle", "AXValue", "AXURL", "AXChildren", "AXWindows", "AXPress")
 }
 
 
-def read_app(app_name):
-    """Everything on an app's screen, as nested dicts. Empty list if it can't be read."""
+def read_app(app_name, press=None):
+    """Everything on an app's screen, as nested dicts. Empty list if it can't be read.
+
+    With press=item, it presses that item instead and returns True if it worked.
+    """
     found = subprocess.run(["pgrep", "-x", app_name], capture_output=True, text=True).stdout.split()
     if not found:
-        return []
+        return False if press else []
 
     borrowed = []  # memory macOS lends us, handed back at the end
 
@@ -66,23 +70,45 @@ def read_app(app_name):
             return []
         return [cf.CFArrayGetValueAtIndex(value, i) for i in range(cf.CFArrayGetCount(value))]
 
-    def read(element, depth=0):
+    def name_of(element):
+        return text(element, "AXDescription") or text(element, "AXTitle") or text(element, "AXValue")
+
+    def read(element, path):
         role = text(element, "AXRole")
         return {
             "role": role,
-            "name": text(element, "AXDescription") or text(element, "AXTitle") or text(element, "AXValue"),
+            "name": name_of(element),
+            "path": path,  # directions to this item, e.g. 1st window > 3rd child > 2nd child
             "url": text(element, "AXURL") if role == "AXLink" else "",
-            "children": [read(c, depth + 1) for c in children(element)] if depth < 60 else [],
+            "children": [read(c, path + (i,)) for i, c in enumerate(children(element))] if len(path) < 60 else [],
         }
 
     app = ax.AXUIElementCreateApplication(int(found[0]))
     ax.AXUIElementSetMessagingTimeout(app, 3)
     try:
-        return [read(window) for window in children(app, "AXWindows")]
+        if not press:
+            return [read(window, (i,)) for i, window in enumerate(children(app, "AXWindows"))]
+
+        # follow the directions back to the item
+        options, element = children(app, "AXWindows"), None
+        for step in press["path"]:
+            if step >= len(options):
+                return False
+            element = options[step]
+            options = children(element)
+        # the page may have changed, so never press unless it's still the same thing
+        if not element or (text(element, "AXRole"), name_of(element)) != (press["role"], press["name"]):
+            return False
+        return ax.AXUIElementPerformAction(element, NAMES["AXPress"]) == 0
     finally:
         for value in borrowed:
             cf.CFRelease(value)
         cf.CFRelease(app)
+
+
+def press(app_name, item):
+    """Press a button or link that read_app found."""
+    return read_app(app_name, press=item)
 
 
 def everything(items):
