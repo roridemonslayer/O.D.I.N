@@ -5,7 +5,7 @@ import sys
 sys.path.append("../tools")
 from time_tools import TIME_TOOL, get_time, DATE_TOOL, get_date
 from app_tools import OPEN_APP_TOOL, open_app
-from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song, PLAY_ARTIST_TOOL, play_artist
+from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song, PLAY_ARTIST_TOOL, play_artist, play_anything
 from permissions import ask_for_accessibility
 
 
@@ -65,11 +65,12 @@ TOOLS =   {
     "music": music,
     "play_song": play_song,
     "play_artist": play_artist,
+    "play_anything": play_anything,  # only quick.py uses this one
 }
 TOOL_SCHEMAS = [TIME_TOOL, DATE_TOOL, OPEN_APP_TOOL, MUSIC_TOOL, PLAY_SONG_TOOL, PLAY_ARTIST_TOOL]
 
 MAX_STEPS = 5
-PLAY_TOOLS = ("play_song", "play_artist")
+PLAY_TOOLS = ("play_song", "play_artist", "play_anything")
 MUSIC_TOOLS = PLAY_TOOLS + ("music",)
 EXTRA_WORDS = {"and", "then", "also", "plus", ","}  # hints that Rori asked for more than one thing
 NOW = "Spotify is now "  # how every music result starts when it worked
@@ -109,7 +110,8 @@ while True:
 
     messages.append({"role": "user", "content": text})
     # clear commands skip the model; everything else goes to it
-    reply = quick_command(text) or chat(messages, tools=TOOL_SCHEMAS, show=show)
+    quick = quick_command(text)
+    reply = quick or chat(messages, tools=TOOL_SCHEMAS, show=show)
 
     # keep going while ODIN asks for tools, up to MAX_STEPS so it can't loop forever
     steps = 0
@@ -133,10 +135,14 @@ while True:
 
         # if music was all Rori asked for and it worked, just say so. Skipping the
         # second trip to the model saves a few seconds, and it can't get it wrong.
-        one_request = not EXTRA_WORDS & set(text.lower().replace(",", " , ").split())
+        one_request = quick or not EXTRA_WORDS & set(text.lower().replace(",", " , ").split())
         if one_request and all(name in MUSIC_TOOLS and result.startswith(NOW) for name, result in results):
             now = results[-1][1].removeprefix(NOW).replace("Rori's", "your")
             reply = {"role": "assistant", "content": now[0].upper() + now[1:]}
+            show(reply["content"])
+            break
+        if one_request and all(name == "open_app" and result.startswith("Opened ") for name, result in results):
+            reply = {"role": "assistant", "content": " ".join(result for _, result in results)}
             show(reply["content"])
             break
         if one_request and [name for name, _ in results] == ["get_time"]:

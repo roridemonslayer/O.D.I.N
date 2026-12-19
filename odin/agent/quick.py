@@ -22,6 +22,9 @@ PHRASES = {phrase: EXACT[name] for name, phrases in SAME_AS.items() for phrase i
 
 # words that mean "any song", not a real title
 ANY_SONG = r"(?:some |a |any )?(?:songs?|music|something|anything|stuff|tracks?)"
+NEEDS_MODEL = {"something", "anything", "music", "song", "songs", "playlist", "album", "my", "liked", "from", "like",
+               "game", "games", "video", "youtube", "with", "for", "that", "this", "it"}
+NOT_APPS = {"play", "tell", "skip", "pause", "stop", "what", "whats", "what's", "turn", "put", "then", "a", "an", "it", "that", "this"}
 LIKED = r"(?:from|in|off) my (?:likes|liked(?: songs)?|saved(?: songs)?)"
 
 
@@ -34,6 +37,12 @@ def quick_command(text):
 
     if said in PHRASES:
         return call(*PHRASES[said])
+    if found := re.fullmatch(r"open (?:up )?(.+)", said):
+        # "open notes and calculator" is two apps, "open notes and play hello" isn't
+        apps = [re.sub(r"^(?:open|my|the) ", "", part) for part in re.split(r",? and |, ?", found[1])]
+        if all(app and len(app.split()) <= 3 and app.split()[0] not in NOT_APPS for app in apps):
+            return calls([("open_app", {"name": app}) for app in apps])
+        return None
     if re.search(r"\b(?:and|then|also|plus)\b|,", said):
         return None  # might be two requests, so let the model read it
 
@@ -47,17 +56,25 @@ def quick_command(text):
         return call("play_song", {"title": found[1], "artist": found[2]})
     if found := re.fullmatch(r"play some (.+)", said):
         return call("play_artist", {"artist": found[1]})
+    if found := re.fullmatch(r"play (.+)", said):
+        # "play deftones" is clear, but "play something chill" needs the model
+        if not set(found[1].split()) & NEEDS_MODEL:
+            return call("play_anything", {"name": found[1]})
     return None
 
 
+def calls(tools):
+    return {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": n, "arguments": a}} for n, a in tools]}
+
+
 def call(name, args):
-    return {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": name, "arguments": args}}]}
+    return calls([(name, args)])
 
 
 if __name__ == "__main__":
     for line in ["skip", "Hey ODIN, can you skip?", "pause the music", "play songs by future", "play some deftones",
                  "can you play some deftones from my liked songs?", "play digital bath by deftones", "play some music",
                  "play stand by me by ben e king", "play hello by adele and tell me the time", "play something chill",
-                 "i like to play games", "play some music from my liked songs", "what time is it?", "odin"]:
+                 "i like to play games", "play deftones", "play the weeknd", "play my playlist", "play a game with me", "open notes", "open calculator and notes", "open notes and play hello", "open notes and tell me the time", "open up my calendar", "play some music from my liked songs", "what time is it?", "odin"]:
         made = quick_command(line)
-        print(line, "->", made and (made["tool_calls"][0]["function"]))
+        print(line, "->", made and [c["function"] for c in made["tool_calls"]])

@@ -225,25 +225,42 @@ def wait_for_song(right_one):
     return wait_until(check, 6)
 
 
+def song_in(row):
+    """The song in a row of results, or None."""
+    track = next((x for x in row["links"] if "/track/" in x["url"]), None)
+    if not track or not row["button"]:
+        return None
+    artists = [x["name"] for x in row["links"] if "/artist/" in x["url"]]
+    return {"title": track["name"], "artists": artists, "button": row["button"]}
+
+
+def artist_in(row, artist):
+    """The artist in a row of results, if it's the one Rori asked for."""
+    link = row["links"][0] if row["links"] else None
+    if not link or not row["button"] or "/artist/" not in link["url"]:
+        return None
+    if SequenceMatcher(None, simplify(link["name"]), simplify(artist)).ratio() <= 0.8:
+        return None
+    return {"name": link["name"], "link": link, "button": row["button"]}
+
+
 @put_back
 def play_song(title, artist=""):
     if not spotify_ready():
         return "Couldn't open Spotify, so nothing new is playing."
 
     def find(page):
-        songs = []
-        for row in read_rows(page):
-            track = next((x for x in row["links"] if "/track/" in x["url"]), None)
-            if track and row["button"]:
-                artists = [x["name"] for x in row["links"] if "/artist/" in x["url"]]
-                songs.append({"title": track["name"], "artists": artists, "button": row["button"]})
+        songs = [song for song in map(song_in, read_rows(page)) if song]
         return pick_song(songs, title, artist)
 
     search = f"{title} {artist}".strip()
     song = search_spotify(search, find)
     if not song:
         return f"Couldn't find {search} on Spotify. Nothing new is playing."
+    return start_song(song)
 
+
+def start_song(song):
     # a button that says Pause means it's already playing
     if not song["button"]["name"].startswith("Pause") and not press("Spotify", song["button"]):
         return "Couldn't press play, so nothing new is playing."
@@ -257,19 +274,38 @@ def play_artist(artist, liked_only=False):
         return "Couldn't open Spotify, so nothing new is playing."
 
     def find(page):
-        for row in read_rows(page):
-            link = row["links"][0] if row["links"] else None
-            if link and row["button"] and "/artist/" in link["url"]:
-                if SequenceMatcher(None, simplify(link["name"]), simplify(artist)).ratio() > 0.8:
-                    return {"name": link["name"], "link": link, "button": row["button"]}
-        return None
+        return next(filter(None, (artist_in(row, artist) for row in read_rows(page))), None)
 
     found = search_spotify(artist, find)
     if not found:
         return f"Couldn't find an artist called {artist} on Spotify. Nothing new is playing."
-    if liked_only:
-        return play_liked(found)
+    return play_liked(found) if liked_only else start_artist(found)
 
+
+@put_back
+def play_anything(name):
+    """For "play deftones" or "play hello", where it could be an artist or a song."""
+    if not spotify_ready():
+        return "Couldn't open Spotify, so nothing new is playing."
+
+    def find(page):
+        # whichever one Spotify ranks higher is most likely what Rori meant
+        for row in read_rows(page):
+            artist, song = artist_in(row, name), song_in(row)
+            if artist:
+                return start_artist, artist
+            if song and pick_song([song], name, ""):
+                return start_song, song
+        return None
+
+    found = search_spotify(name, find)
+    if not found:
+        return f"Couldn't find {name} on Spotify. Nothing new is playing."
+    start, match = found
+    return start(match)
+
+
+def start_artist(found):
     before = now_playing()[1]
     if found["button"]["name"].startswith("Play"):
         if not press("Spotify", found["button"]):
