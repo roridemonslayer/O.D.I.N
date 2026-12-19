@@ -1,11 +1,13 @@
 import ctypes  # lets Python call code built into macOS
 import subprocess
+import time
 
 # This file looks at apps and presses things in them. It uses Accessibility, the system screen readers use,
 # which describes a window as a tree: window > group > row > button...
 
 ax = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
 cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
 PTR = ctypes.c_void_p
 UTF8 = 0x08000100
 
@@ -13,11 +15,13 @@ UTF8 = 0x08000100
 for lib, name, gives, takes in [
     (ax, "AXUIElementCreateApplication", PTR, [ctypes.c_int]),
     (ax, "AXUIElementCopyAttributeValue", ctypes.c_int, [PTR, PTR, ctypes.POINTER(PTR)]),
+    (ax, "AXUIElementSetAttributeValue", ctypes.c_int, [PTR, PTR, PTR]),
     (ax, "AXUIElementPerformAction", ctypes.c_int, [PTR, PTR]),
     (ax, "AXUIElementSetMessagingTimeout", ctypes.c_int, [PTR, ctypes.c_float]),
     (cf, "CFStringCreateWithCString", PTR, [PTR, ctypes.c_char_p, ctypes.c_uint32]),
     (cf, "CFStringGetCString", ctypes.c_bool, [PTR, ctypes.c_char_p, ctypes.c_long, ctypes.c_uint32]),
     (cf, "CFURLGetString", PTR, [PTR]),
+    (cf, "CFBooleanGetValue", ctypes.c_bool, [PTR]),
     (cf, "CFGetTypeID", ctypes.c_ulong, [PTR]),
     (cf, "CFStringGetTypeID", ctypes.c_ulong, []),
     (cf, "CFURLGetTypeID", ctypes.c_ulong, []),
@@ -25,24 +29,42 @@ for lib, name, gives, takes in [
     (cf, "CFArrayGetCount", ctypes.c_long, [PTR]),
     (cf, "CFArrayGetValueAtIndex", PTR, [PTR, ctypes.c_long]),
     (cf, "CFRelease", None, [PTR]),
+    (cg, "CGEventCreateKeyboardEvent", PTR, [PTR, ctypes.c_uint16, ctypes.c_bool]),
+    (cg, "CGEventKeyboardSetUnicodeString", None, [PTR, ctypes.c_ulong, PTR]),
+    (cg, "CGEventPostToPid", None, [ctypes.c_int, PTR]),
 ]:
     function = getattr(lib, name)
     function.restype, function.argtypes = gives, takes
 
 NAMES = {
     n: cf.CFStringCreateWithCString(None, n.encode(), UTF8)
-    for n in ("AXRole", "AXDescription", "AXTitle", "AXValue", "AXURL", "AXChildren", "AXWindows", "AXPress")
+    for n in ("AXRole", "AXDescription", "AXTitle", "AXValue", "AXURL", "AXChildren", "AXWindows", "AXMainWindow", "AXFocused", "AXPress")
 }
 
 
-def read_app(app_name, press=None):
+RETURN = 36  # the Return key's number on a Mac keyboard
+
+
+def send_key(app_number, letter, key_number=0):
+    # sent to one app only, so it can't end up in whatever Rori is typing somewhere else
+    units = letter.encode("utf-16-le")
+    for down in (True, False):
+        key = cg.CGEventCreateKeyboardEvent(None, key_number, down)
+        cg.CGEventKeyboardSetUnicodeString(key, len(units) // 2, units)
+        cg.CGEventPostToPid(app_number, key)
+        cf.CFRelease(key)
+
+
+def read_app(app_name, item=None, action=None, words=""):
     """Everything on an app's screen, as nested dicts. Empty list if it can't be read.
 
-    With press=item, it presses that item instead and returns True if it worked.
+    If it's given an item and an action ("press", "select" or "type"), it does that
+    to the item instead, and returns True if it worked.
+    None of this needs the app to be in front.
     """
     found = subprocess.run(["pgrep", "-x", app_name], capture_output=True, text=True).stdout.split()
     if not found:
-        return False if press else []
+        return False if item else []
 
     borrowed = []  # memory macOS lends us, handed back at the end
 
@@ -70,6 +92,12 @@ def read_app(app_name, press=None):
             return []
         return [cf.CFArrayGetValueAtIndex(value, i) for i in range(cf.CFArrayGetCount(value))]
 
+    def windows():
+        # macOS doesn't list the window of a full-screen app you're not looking at,
+        # but it still hands it over if asked for the app's main window
+        main = get(app, "AXMainWindow")
+        return [main] if main else children(app, "AXWindows")
+
     def name_of(element):
         return text(element, "AXDescription") or text(element, "AXTitle") or text(element, "AXValue")
 
@@ -86,20 +114,55 @@ def read_app(app_name, press=None):
     app = ax.AXUIElementCreateApplication(int(found[0]))
     ax.AXUIElementSetMessagingTimeout(app, 3)
     try:
-        if not press:
-            return [read(window, (i,)) for i, window in enumerate(children(app, "AXWindows"))]
+        if not item:
+            return [read(window, (i,)) for i, window in enumerate(windows())]
 
         # follow the directions back to the item
-        options, element = children(app, "AXWindows"), None
-        for step in press["path"]:
+        options, element = windows(), None
+        for step in item["path"]:
             if step >= len(options):
                 return False
             element = options[step]
             options = children(element)
         # the page may have changed, so never press unless it's still the same thing
-        if not element or (text(element, "AXRole"), name_of(element)) != (press["role"], press["name"]):
+        if not element or (text(element, "AXRole"), name_of(element)) != (item["role"], item["name"]):
             return False
-        return ax.AXUIElementPerformAction(element, NAMES["AXPress"]) == 0
+        if action == "press":
+            return ax.AXUIElementPerformAction(element, NAMES["AXPress"]) == 0
+
+        def select():
+            return ax.AXUIElementSetAttributeValue(element, NAMES["AXFocused"], PTR.in_dll(cf, "kCFBooleanTrue")) == 0
+
+        def selected():
+            value = get(element, "AXFocused")
+            return bool(value) and cf.CFBooleanGetValue(value)
+
+        def nudge_until(check, seconds):
+            # a hidden app is slow to update, and selecting the box again wakes it up
+            deadline = time.time() + seconds
+            while not check():
+                if time.time() > deadline:
+                    return False
+                select()
+                time.sleep(0.1)
+            return True
+
+        if action == "select":
+            return select()
+
+        # type: check each step before the next, or letters can get lost
+        for attempt in range(3):
+            nudge_until(selected, 1)
+            empty = cf.CFStringCreateWithCString(None, b"", UTF8)
+            borrowed.append(empty)
+            ax.AXUIElementSetAttributeValue(element, NAMES["AXValue"], empty)
+            nudge_until(lambda: text(element, "AXValue") == "", 1)
+            for letter in words:
+                send_key(int(found[0]), letter)
+            if nudge_until(lambda: text(element, "AXValue") == words, 1.5):
+                send_key(int(found[0]), "\r", RETURN)
+                return True
+        return False
     finally:
         for value in borrowed:
             cf.CFRelease(value)
@@ -108,7 +171,17 @@ def read_app(app_name, press=None):
 
 def press(app_name, item):
     """Press a button or link that read_app found."""
-    return read_app(app_name, press=item)
+    return read_app(app_name, item, "press")
+
+
+def select(app_name, item):
+    """Click into a text box that read_app found."""
+    return read_app(app_name, item, "select")
+
+
+def type_into(app_name, item, words):
+    """Put words into a text box that read_app found, then press Return."""
+    return read_app(app_name, item, "type", words)
 
 
 def everything(items):

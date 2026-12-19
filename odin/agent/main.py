@@ -1,5 +1,6 @@
 #here we are goign to do our looping
 from llm import chat
+from quick import quick_command
 import sys 
 sys.path.append("../tools")
 from time_tools import TIME_TOOL, get_time, DATE_TOOL, get_date
@@ -89,13 +90,26 @@ def run_tool(name, args):
 if not ask_for_accessibility():
     print("To let ODIN click things, choose Open System Settings in the popup and switch on the app you're running ODIN from.")
 
+speaking = False
+
+
+def show(words):
+    """Print ODIN's words as they arrive, instead of waiting for the whole reply."""
+    global speaking
+    if not speaking:
+        print("ODIN: ", end="")
+        speaking = True
+    print(words, end="", flush=True)
+
+
 while True:
     text = input("You: ")
     if text.strip().lower() in ("bye", "exit", "quit"):
         break
 
     messages.append({"role": "user", "content": text})
-    reply = chat(messages, tools=TOOL_SCHEMAS)
+    # clear commands skip the model; everything else goes to it
+    reply = quick_command(text) or chat(messages, tools=TOOL_SCHEMAS, show=show)
 
     # keep going while ODIN asks for tools, up to MAX_STEPS so it can't loop forever
     steps = 0
@@ -123,13 +137,20 @@ while True:
         if one_request and all(name in MUSIC_TOOLS and result.startswith(NOW) for name, result in results):
             now = results[-1][1].removeprefix(NOW).replace("Rori's", "your")
             reply = {"role": "assistant", "content": now[0].upper() + now[1:]}
+            show(reply["content"])
+            break
+        if one_request and [name for name, _ in results] == ["get_time"]:
+            reply = {"role": "assistant", "content": f"It's {results[0][1].lstrip('0')}."}
+            show(reply["content"])
             break
 
         # ask again, now that the tool results are in messages
-        reply = chat(messages, tools=TOOL_SCHEMAS)
+        reply = chat(messages, tools=TOOL_SCHEMAS, show=show)
 
     if reply.get("tool_calls"):  # hit the limit and still wanted more tools
         reply = {"role": "assistant", "content": "I got stuck on that one, so I stopped."}
+        show(reply["content"])
 
-    print("ODIN:", reply["content"])
+    print()  # the words were already shown as they arrived
+    speaking = False
     messages.append(reply)

@@ -1,12 +1,10 @@
-import json
 import random
 import subprocess  # lets Python run terminal commands
 import time
 from difflib import SequenceMatcher  # scores how alike two pieces of text are
-from pathlib import Path
-from urllib.parse import quote  # makes text safe to put in a link (spaces become %20)
+from functools import wraps
 
-from screen import everything, press, read_app
+from screen import everything, press, read_app, select, type_into
 
 # what the model can ask for -> what Spotify calls it
 ACTIONS = {
@@ -96,31 +94,108 @@ def simplify(text):
 
 
 def read_spotify():
-    """Everything on Spotify's screen, as one flat list."""
-    windows = read_app("Spotify")
-    if not windows:  # a full-screen Spotify can't be read once you switch away, so switch back
-        subprocess.run(["open", "-a", "Spotify"], capture_output=True)
-    return list(everything(windows))
+    """Everything on Spotify's screen, as one flat list. Works while it's hidden."""
+    return list(everything(read_app("Spotify")))
 
 
-def read_results(search):
-    """The songs on Spotify's search page, top result first."""
-    page_name = simplify("Search for " + search.replace(" ", "+"))
+def spotify_ready():
+    """Make sure Spotify is open and readable, without bringing it to the front."""
+    if any(item["role"] == "AXLink" for item in read_spotify()):
+        return True
+    # -g means "in the background"
+    if subprocess.run(["open", "-g", "-a", "Spotify"], capture_output=True).returncode != 0:
+        return False
+    return bool(wait_until(show_labels, 30))
+
+
+def search_page(search):
+    """What's on the search page, once it's showing this search and not an older one."""
+    wanted = simplify("Search for " + search).replace(" ", "")
     for item in read_spotify():
-        if item["role"] == "AXGroup" and simplify(item["name"]).startswith(page_name):
-            songs = []
-            for row in everything([item]):
-                if row["role"] != "AXRow":
-                    continue
-                # each row holds one result: a link to the song and a link to each artist
-                links = [x for x in everything([row]) if x["url"]]
-                track = next((x for x in links if "/track/" in x["url"]), None)
-                if track:
-                    artists = [x["name"] for x in links if "/artist/" in x["url"]]
-                    track_id = track["url"].split("/track/")[1].split("?")[0]
-                    songs.append({"title": track["name"], "artists": artists, "id": track_id})
-            return songs
+        page = simplify(item["name"].replace("| Spotify", "").replace("+", " ")).replace(" ", "")
+        if item["role"] == "AXGroup" and page == wanted:
+            return list(everything([item]))
     return []
+
+
+def app_in_front():
+    return run_applescript('tell application "System Events" to return name of first process whose frontmost is true').stdout.strip()
+
+
+def put_back(function):
+    """If a tool has to bring Spotify forward, return Rori to the app they were in."""
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        was_in = app_in_front()
+        try:
+            return function(*args, **kwargs)
+        finally:
+            if was_in and was_in != "Spotify" and app_in_front() == "Spotify":
+                run_applescript(f'tell application "System Events" to set frontmost of process "{was_in}" to true')
+    return wrapped
+
+
+def find_search_box():
+    return next((x for x in read_spotify() if x["name"] == "What do you want to play?"), None)
+
+
+def wait_for_page(check, seconds):
+    """Like wait_until, but keeps nudging Spotify, which updates slowly while it's hidden."""
+    search_box = find_search_box()
+
+    def nudge_and_check():
+        if search_box:
+            select("Spotify", search_box)
+        return check()
+
+    return wait_until(nudge_and_check, seconds)
+
+
+def search_spotify(search, find):
+    """Type into Spotify's search box, then return whatever find() spots in the results."""
+    for attempt in range(2):
+        search_box = wait_until(find_search_box, 5)
+        typed = search_box and type_into("Spotify", search_box, search)
+        if typed and wait_for_page(lambda: search_page(search), 4):
+            break
+        # it isn't reacting in the background, so bring it forward and try once more
+        subprocess.run(["open", "-a", "Spotify"], capture_output=True)
+    else:
+        return None
+
+    before, since = None, time.time()
+
+    def results():
+        nonlocal before, since
+        page = search_page(search)
+        found = find(page)
+        if found:
+            return found
+        # the new page shows old results for a moment, so only give up
+        # once it has stayed the same for a while
+        names = [x["name"] for x in page if x["role"] == "AXRow"]
+        if names != before:
+            before, since = names, time.time()
+        return "nothing" if names and time.time() - since > 2.5 else None
+
+    answer = wait_for_page(results, 8)
+    return None if answer == "nothing" else answer
+
+
+def read_rows(items):
+    """Every row in a list: its links and its play button."""
+    # skip the library sidebar, or "Play Call Me by Your Name" looks like a song too
+    tables = [x for x in items if x["role"] == "AXTable" and x["name"] != "Your Library"]
+    rows = []
+    for row in everything(tables):
+        if row["role"] == "AXRow":
+            inside = list(everything([row]))
+            rows.append({
+                "links": [x for x in inside if x["url"]],
+                "button": next((x for x in inside if x["role"] == "AXButton"
+                                and (x["name"] + " ").startswith(("Play ", "Pause "))), None),
+            })
+    return rows
 
 
 def pick_song(songs, title, artist):
@@ -141,132 +216,78 @@ def pick_song(songs, title, artist):
     return (exact or matches or [None])[0]
 
 
+def wait_for_song(right_one):
+    """Wait until Spotify is really playing a song that passes the check."""
+    def check():
+        state, track = now_playing()
+        return track if state == "playing" and right_one(track) else None
+
+    return wait_until(check, 6)
+
+
+@put_back
 def play_song(title, artist=""):
+    if not spotify_ready():
+        return "Couldn't open Spotify, so nothing new is playing."
+
+    def find(page):
+        songs = []
+        for row in read_rows(page):
+            track = next((x for x in row["links"] if "/track/" in x["url"]), None)
+            if track and row["button"]:
+                artists = [x["name"] for x in row["links"] if "/artist/" in x["url"]]
+                songs.append({"title": track["name"], "artists": artists, "button": row["button"]})
+        return pick_song(songs, title, artist)
+
     search = f"{title} {artist}".strip()
-    link = "spotify:search:" + quote(search, safe="")
-    press_play = f"Spotify's search for {search} is open, but nothing new is playing and you can't start it. Tell Rori to press play on it in Spotify."
-
-    # 1. open Spotify (or switch to it) and get it to share what's on its screen
-    if subprocess.run(["open", "-a", "Spotify"], capture_output=True).returncode != 0:
-        return "Couldn't open Spotify. It may not be installed."
-    if not wait_until(show_labels, 30):
-        subprocess.run(["open", link], capture_output=True)
-        return press_play
-
-    # 2. search, and read the results until there's a match or the page stops changing
-    subprocess.run(["open", link], capture_output=True)
-    before = []
-
-    def finished():
-        nonlocal before
-        songs = read_results(search)
-        done = songs and (pick_song(songs, title, artist) or songs == before)
-        before = songs
-        return songs if done else None
-
-    songs = wait_until(finished, 12)
-    if not songs:
-        return press_play
-
-    # 3. pick the right one and play it by its ID
-    song = pick_song(songs, title, artist)
+    song = search_spotify(search, find)
     if not song:
-        return f"Couldn't find a clear match for {search}. " + press_play
-    uri = "spotify:track:" + song["id"]
-    run_applescript(f'tell application "Spotify" to play track "{uri}"')
+        return f"Couldn't find {search} on Spotify. Nothing new is playing."
 
-    # 4. check that it's really playing
-    def started():
-        state, track = now_playing()
-        return track if state == "playing" and simplify(song["title"]) in simplify(track) else None
-
-    track = wait_until(started, 6)
-    return f"Spotify is now playing: {track}." if track else press_play
+    # a button that says Pause means it's already playing
+    if not song["button"]["name"].startswith("Pause") and not press("Spotify", song["button"]):
+        return "Couldn't press play, so nothing new is playing."
+    track = wait_for_song(lambda track: simplify(song["title"]) in simplify(track))
+    return f"Spotify is now playing: {track}." if track else "Pressed play, but Spotify didn't start the song."
 
 
-def find_artist(artist):
-    """The artist's Spotify ID from the search page, or None."""
-    page_name = simplify("Search for " + artist.replace(" ", "+"))
-    for item in read_spotify():
-        if item["role"] == "AXGroup" and simplify(item["name"]).startswith(page_name):
-            for link in everything([item]):
-                alike = SequenceMatcher(None, simplify(link["name"]), simplify(artist)).ratio()
-                if "/artist/" in link["url"] and alike > 0.8:
-                    return link["url"].split("/artist/")[1].split("/")[0].split("?")[0]
-    return None
-
-
-def song_buttons(items):
-    # every song in a list has a button named like "Play Digital Bath by Deftones"
-    # skip the library sidebar, or "Play Call Me by Your Name" looks like a song too
-    tables = [x for x in items if x["role"] == "AXTable" and x["name"] != "Your Library"]
-    rows = [x for x in everything(tables) if x["role"] == "AXRow"]
-    buttons = [x for row in rows for x in everything([row]) if x["role"] == "AXButton"]
-    return [b for b in buttons if b["name"].startswith("Play ") and " by " in b["name"]]
-
-
-# artists ODIN has looked up before, so it only has to search for each one once
-SAVED_ARTISTS = Path(__file__).with_name("artist_ids.json")
-
-
-def load_artists():
-    try:
-        return json.loads(SAVED_ARTISTS.read_text())
-    except (OSError, ValueError):  # no file yet, or it got damaged
-        return {}
-
-
-def get_artist_id(artist):
-    """The artist's Spotify ID: from the saved list if possible, otherwise by searching."""
-    saved = load_artists()
-    name = simplify(artist)
-    if name not in saved:
-        if not wait_until(show_labels, 15):
-            return None
-        subprocess.run(["open", "spotify:search:" + quote(artist, safe="")], capture_output=True)
-        found = wait_until(lambda: find_artist(artist), 8)
-        if not found:
-            return None
-        saved[name] = found
-        SAVED_ARTISTS.write_text(json.dumps(saved, indent=2))
-    return saved[name]
-
-
+@put_back
 def play_artist(artist, liked_only=False):
-    if not now_playing()[0]:  # Spotify is closed, so open it and wait until it answers
-        if subprocess.run(["open", "-a", "Spotify"], capture_output=True).returncode != 0:
-            return "Couldn't open Spotify. It may not be installed."
-        wait_until(lambda: now_playing()[0], 15)
+    if not spotify_ready():
+        return "Couldn't open Spotify, so nothing new is playing."
 
-    artist_id = get_artist_id(artist)
-    if not artist_id:
-        return f"Couldn't find {artist} on Spotify's screen. Nothing new is playing. Tell Rori to keep Spotify in front and ask again."
+    def find(page):
+        for row in read_rows(page):
+            link = row["links"][0] if row["links"] else None
+            if link and row["button"] and "/artist/" in link["url"]:
+                if SequenceMatcher(None, simplify(link["name"]), simplify(artist)).ratio() > 0.8:
+                    return {"name": link["name"], "link": link, "button": row["button"]}
+        return None
+
+    found = search_spotify(artist, find)
+    if not found:
+        return f"Couldn't find an artist called {artist} on Spotify. Nothing new is playing."
     if liked_only:
-        return play_liked(artist, artist_id)
+        return play_liked(found)
 
-    # play the artist straight from their ID: no page to open, nothing to click
     before = now_playing()[1]
-    run_applescript(f'tell application "Spotify" to play track "spotify:artist:{artist_id}"')
-
-    def started():
-        state, track = now_playing()
-        new = track != before or simplify(artist) in simplify(track)
-        return track if state == "playing" and new else None
-
-    track = wait_until(started, 6)
-    if not track:
-        return f"Spotify didn't start playing {artist}."
+    if found["button"]["name"].startswith("Play"):
+        if not press("Spotify", found["button"]):
+            return "Couldn't press play, so nothing new is playing."
+        own = simplify(found["name"])
+        if not wait_for_song(lambda track: track != before or own in simplify(track)):
+            return f"Spotify didn't start playing {found['name']}."
 
     # Spotify always starts an artist on the same song, and its shuffle uses the same
     # order each time. So jump ahead a random number of songs to mix it up.
     run_applescript('tell application "Spotify" to set shuffling to true')
     for _ in range(random.randint(1, 5)):
         run_applescript('tell application "Spotify" to next track')
-    track = settled_track() or track
+    track = settled_track() or now_playing()[1]
 
     # if this artist is only featured on it, try a few more for one of their own
     for _ in range(3):
-        if simplify(artist) in simplify(track.rsplit(" by ", 1)[-1]):
+        if simplify(found["name"]) in simplify(track.rsplit(" by ", 1)[-1]):
             break
         music("skip")
         track = now_playing()[1]
@@ -287,47 +308,46 @@ def settled_track():
     return wait_until(same_twice, 5)
 
 
-def play_liked(artist, artist_id):
+def play_liked(artist):
     """Play a random song from the ones by this artist that Rori has liked."""
-    subprocess.run(["open", "-a", "Spotify"], capture_output=True)
-    if not wait_until(show_labels, 15):
-        return f"Couldn't see Spotify's screen, so ODIN doesn't know if {artist} is there. Nothing new is playing. Tell Rori to keep Spotify in front and ask again."
+    name = artist["name"]
+    ending = artist["link"]["url"].split(".com")[-1].split("?")[0] + "/saved"
 
     # 1. open the artist's page, and wait until it stops changing
-    subprocess.run(["open", "spotify:artist:" + artist_id], capture_output=True)
-    ending = f"/artist/{artist_id}/saved"
-    before = 0
+    press("Spotify", artist["link"])
+    before, since = 0, time.time()
 
     def artist_page():
-        nonlocal before
+        nonlocal before, since
         items = read_spotify()
-        here = any(x["name"].startswith("Listen to ") for x in items) and any(x["name"] == "Popular" for x in items)
-        if here and any(x["url"].endswith(ending) for x in items):
-            return items  # found the liked link, no need to wait for the rest
-        done = here and song_buttons(items) and len(items) == before
-        before = len(items)
-        return items if done else None
+        liked = next((x for x in items if x["url"].endswith(ending)), None)
+        if liked:
+            return liked
+        here = any(x["name"].startswith("Listen to " + name) for x in items) and any(x["name"] == "Popular" for x in items)
+        if not here or len(items) != before:
+            before, since = len(items), time.time()
+        return "none" if here and time.time() - since > 1.5 else None
 
-    page = wait_until(artist_page, 12)
-    if not page:
-        return f"Couldn't read {artist}'s page, so nothing new is playing."
-    liked = next((x for x in page if x["url"].endswith(ending)), None)
+    liked = wait_for_page(artist_page, 12)
     if not liked:
-        return f"Rori has no liked songs by {artist}. Nothing new is playing. Offer to play one of their popular songs instead."
+        return f"Couldn't read {name}'s page, so nothing new is playing."
+    if liked == "none":
+        return f"Rori has no liked songs by {name}. Nothing new is playing. Offer to play one of their popular songs instead."
 
     # 2. click through to the list of liked songs
     press("Spotify", liked)
 
     def liked_page():
         items = read_spotify()
-        here = any(x["name"].startswith("Liked Songs by ") for x in items)
-        return song_buttons(items) if here else None
+        if not any(x["name"] == "Liked Songs by " + name for x in items):
+            return None
+        return [row["button"] for row in read_rows(items) if row["button"] and " by " in row["button"]["name"]]
 
     # 3. press play on a random one. Spotify keeps going through the same list after it
     for attempt in range(3):  # the page can shift while loading, so look again if a press misses
-        buttons = wait_until(liked_page, 10)
+        buttons = [b for b in wait_for_page(liked_page, 10) or [] if b["name"].startswith("Play")]
         if not buttons:
-            return f"Couldn't open Rori's liked songs by {artist}, so nothing new is playing."
+            return f"Couldn't open Rori's liked songs by {name}, so nothing new is playing."
         button = random.choice(buttons)
         if press("Spotify", button):
             break
@@ -335,12 +355,7 @@ def play_liked(artist, artist_id):
         return "Couldn't press play, so nothing new is playing."
 
     title = simplify(button["name"].removeprefix("Play ").rsplit(" by ", 1)[0])
-
-    def started():
-        state, track = now_playing()
-        return track if state == "playing" and title in simplify(track) else None
-
-    track = wait_until(started, 6)
+    track = wait_for_song(lambda track: title in simplify(track))
     if not track:
         return "Pressed play, but Spotify didn't start the song."
     return f"Spotify is now playing: {track}, from Rori's liked songs."

@@ -5,11 +5,13 @@ OLLAMA_URL = "http://localhost:11434/api/chat"
 MODEL = "qwen3:4b-instruct"
 
 #this is goign to take in messages to send
-def chat(messages, tools = None): 
+#show is a function that gets each piece of text as soon as the model writes it
+def chat(messages, tools = None, show = None): 
     body = {  #<- what ollama needs
         "model": MODEL, 
         "messages" : messages, 
-        "stream": False,
+        "stream": True, #send the reply piece by piece
+        "keep_alive": "30m", #keep the model loaded so it doesnt have to reload
         "options": {"temperature":0.2}
     }
     if tools: 
@@ -19,8 +21,16 @@ def chat(messages, tools = None):
     req = urllib.request.Request(OLLAMA_URL, data = data, headers = {"Content-Type" : "application/json"})
 
     with urllib.request.urlopen(req) as resp: 
-        result = json.load(resp)
-    return result["message"]
+        reply = {"role": "assistant", "content": ""}
+        for line in resp: #each line is one small piece of the reply
+            piece = json.loads(line).get("message", {})
+            if piece.get("tool_calls"):
+                reply.setdefault("tool_calls", []).extend(piece["tool_calls"])
+            if piece.get("content"):
+                reply["content"] += piece["content"]
+                if show:
+                    show(piece["content"])
+    return reply
 
 if __name__ == "__main__":
     messages = [
