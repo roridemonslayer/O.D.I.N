@@ -1,7 +1,8 @@
 #here we are goign to do our looping
-from llm import chat
+from llm import chat, warm_up
 from quick import quick_command
 import sys 
+import threading
 sys.path.append("../tools")
 from time_tools import TIME_TOOL, get_time, DATE_TOOL, get_date
 from app_tools import OPEN_APP_TOOL, open_app
@@ -90,6 +91,9 @@ def run_tool(name, args):
 # ODIN still works without this, it just can't click things
 if not ask_for_accessibility():
     print("To let ODIN click things, choose Open System Settings in the popup and switch on the app you're running ODIN from.")
+
+# load the model in the background, so Rori can start typing right away
+threading.Thread(target=warm_up, args=(list(messages), TOOL_SCHEMAS), daemon=True).start()
 
 speaking = False
 

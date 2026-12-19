@@ -32,6 +32,16 @@ def chat(messages, tools = None, show = None):
                     show(piece["content"])
     return reply
 
+#loads the model and has it read the system prompt early, so the first message is faster
+def warm_up(messages, tools = None):
+    body = {"model": MODEL, "messages": messages, "tools": tools or [], "stream": False,
+            "keep_alive": "30m", "options": {"num_predict": 1}} #only write 1 token, we dont need the reply
+    req = urllib.request.Request(OLLAMA_URL, data = json.dumps(body).encode(), headers = {"Content-Type" : "application/json"})
+    try:
+        urllib.request.urlopen(req).read()
+    except OSError:
+        print("\n(Ollama isn't running. Open another terminal tab and run: ollama serve)")
+
 if __name__ == "__main__":
     messages = [
         {"role": "system", "content": "You are ODIN. Keep answers short."},
