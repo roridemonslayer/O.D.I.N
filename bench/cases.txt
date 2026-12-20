@@ -7,6 +7,24 @@ can you turn the music off for a sec | music action=pause
 shh i'm on a call, cut the music | music action=pause
 ok you can turn it back on | music action=play
 open calculator and notes | open_app name=calculator + open_app name=notes
+odin what r u playing nr | whats_playing
+no what r u playing rn whats playing rn | whats_playing
+can you play the liked songs i have of deftones in my spotify? | play_artist artist=deftones liked_only=true
+play some muisc | music action=play
+# what's playing
+whats playing rn | whats_playing
+what song is this | whats_playing
+who sings this | whats_playing
+what's the name of this song | whats_playing
+# liking the current song
+add this to my liked songs | like_current_song
+add this song to my likes | like_current_song
+like this song | like_current_song
+save this song for me | like_current_song
+can you put this one in my liked songs | like_current_song
+ooh add this one | like_current_song
+i like this song | none
+i really like this one | none
 # whole liked list
 play my liked songs | play_liked_songs
 play songs from my likes | play_liked_songs

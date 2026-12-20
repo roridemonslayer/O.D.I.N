@@ -13,7 +13,7 @@ EXACT = {
     "date": ("get_date", {}),
 }
 SAME_AS = {
-    "skip": ["skip", "next", "skip this", "skip it", "skip this song", "skip the song", "next song", "change the song", "change song", "play the next song"],
+    "skip": ["skip", "next", "skip this", "skip it", "skip this song", "skip the song", "next song", "change the song", "change song", "next one", "skip this one", "skip that", "skip to the next song", "play the next song"],
     "pause": ["pause", "stop", "pause it", "pause the music", "pause music", "stop the music", "stop music", "pause this", "pause the song",
               "turn the music off", "turn off the music", "turn it off"],
     "resume": ["play", "resume", "unpause", "keep playing", "play music", "play some music", "play the music", "resume the music",
@@ -34,15 +34,38 @@ MY_LIKES = r"(?:my )?(?:likes|(?:liked|saved) (?:songs?|music|tracks?|playlist)|
 LIKED = rf"(?:from|in|on|of|off|out of) (?:{MY_LIKES})"
 
 
+COMMON = ["play", "music", "song", "songs", "some", "liked", "likes", "pause", "skip", "stop", "next", "open", "spotify"]
+
+
+def fix_typo(word):
+    """"muisc" -> "music". Only fixes swapped letters, so real names don't get changed."""
+    for right in COMMON:
+        if word[:1] + word[-1:] == right[0] + right[-1] and sorted(word) == sorted(right):
+            return right
+    return word
+
+
 def quick_command(text):
     """A tool call if the message is a clear command, otherwise None."""
     said = text.lower().strip().rstrip("?!. ")
+    said = " ".join(fix_typo(word) for word in said.split())
     said = re.sub(r"^(?:hey |hi |yo |ok |okay )?(?:odin)?[, ]*", "", said)
     said = re.sub(r"^(?:(?:can|could|will|would) (?:you|u)|(?:you|u) can) (?:please |pls )?", "", said)
     said = re.sub(r"^(?:please|pls) | (?:please|pls|for me)$", "", said).strip()
 
     if said in PHRASES:
         return call(*PHRASES[said])
+    if re.fullmatch(r"(?:no |wait )?(?:what|who)(?:'?s)?(?: (?:song|music|track))?(?:'?s| is| r| are)?(?: (?:u|you|this|it|spotify))?(?: currently| now)? playing"
+                    r"(?: (?:rn|nr|now|right now|currently|on spotify))*|what(?:'?s| is) (?:this|the) song|what song is (?:this|it|on)(?: rn| right now)?|who(?:'?s| is)? (?:sings|singing|made) (?:this|it)(?: song)?|who(?:'?s| is) this (?:song )?by", said):
+        return call("whats_playing", {})
+    # "no what r u playing rn whats playing rn": the end of the message is clear enough
+    if re.search(r"\b(?:what(?:'?s| is)|what (?:r|are) (?:u|you)) playing(?: rn| now| right now)?$|^what(?:'?s| is) the name of this song$", said):
+        return call("whats_playing", {})
+    # "like this song" is a command, but "i like this song" is just talking
+    this = r"(?:this|it|that|this one|(?:this|that|the|the current) (?:song|track))"
+    if re.fullmatch(rf"(?:add|save|put) {this} (?:to|in|into|on) (?:{MY_LIKES})|(?:like|heart) (?:this|this one|(?:this|the|the current) (?:song|track))"
+                    r"|save (?:this|the|the current) (?:song|track)", said):
+        return call("like_current_song", {})
     if found := re.fullmatch(r"open (?:up )?(.+)", said):
         # "open notes and calculator" is two apps, "open notes and play hello" isn't
         apps = [re.sub(r"^(?:open|my|the) ", "", part) for part in re.split(r",? and |, ?", found[1])]

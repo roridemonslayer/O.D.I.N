@@ -7,7 +7,7 @@ import threading
 sys.path.append("../tools")
 from time_tools import TIME_TOOL, get_time, DATE_TOOL, get_date
 from app_tools import OPEN_APP_TOOL, open_app
-from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song, PLAY_ARTIST_TOOL, play_artist, PLAY_LIKED_SONGS_TOOL, play_liked_songs, play_anything
+from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song, PLAY_ARTIST_TOOL, play_artist, PLAY_LIKED_SONGS_TOOL, play_liked_songs, whats_playing, like_current_song, play_anything
 from permissions import ask_for_accessibility
 
 
@@ -78,13 +78,15 @@ TOOLS =   {
     "play_song": play_song,
     "play_artist": play_artist,
     "play_liked_songs": play_liked_songs,
-    "play_anything": play_anything,  # only quick.py uses this one
+    "whats_playing": whats_playing,
+    "like_current_song": like_current_song,
+    "play_anything": play_anything,  # only quick.py uses this one, whats_playing and like_current_song
 }
 TOOL_SCHEMAS = [TIME_TOOL, DATE_TOOL, OPEN_APP_TOOL, MUSIC_TOOL, PLAY_SONG_TOOL, PLAY_ARTIST_TOOL, PLAY_LIKED_SONGS_TOOL]
 
 MAX_STEPS = 5
 PLAY_TOOLS = ("play_song", "play_artist", "play_liked_songs", "play_anything")
-MUSIC_TOOLS = PLAY_TOOLS + ("music",)
+MUSIC_TOOLS = PLAY_TOOLS + ("music", "whats_playing")
 EXTRA_WORDS = {"and", "then", "also", "plus", ","}  # hints that Rori asked for more than one thing
 NOW = "Spotify is now "  # how every music result starts when it worked
 
@@ -166,6 +168,10 @@ while True:
             show(reply["content"])
             break
 
+        if one_request and [name for name, _ in results] == ["like_current_song"]:
+            reply = {"role": "assistant", "content": results[0][1].replace("Rori's", "your")}
+            show(reply["content"])
+            break
         if quick and results[0][0] == "get_date":  # "Saturday, December 19, 2026"
             weekday, day, _ = results[0][1].split(", ")
             reply = {"role": "assistant", "content": f"It's {day if 'date' in text.lower() else weekday}."}

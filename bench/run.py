@@ -5,6 +5,7 @@ Nothing really plays or opens. It only checks what ODIN would have done.
 import ast
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -20,7 +21,8 @@ TOOLS = [tool for file in (time_tools, app_tools, music_tools) for name, tool in
 
 
 def clean(value):
-    return " ".join("".join(c for c in str(value).lower() if c.isalnum() or c == " ").split())
+    value = unicodedata.normalize("NFD", str(value))  # so Beyoncé and beyonce count as the same
+    return " ".join("".join(c for c in value.lower() if c.isalnum() or c == " ").split())
 
 
 def wanted(text):

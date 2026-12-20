@@ -35,21 +35,27 @@ def music(action):
         return f"Can't do '{action}'. Choose from: {', '.join(ACTIONS)}."
 
     # talking to a closed app would open it, so check first
+    just_opened = False
     running = run_applescript('application "Spotify" is running')
     if running.stdout.strip() != "true":
         if action != "play":
             return "Spotify isn't open, so nothing is playing."
-        if not spotify_ready():  # opens it in the background
-            return "Couldn't open Spotify, so nothing is playing."
+        # pressing play doesn't need Spotify's window, so only wait until it answers
+        was_in = app_in_front()
+        answering = open_in_background() and wait_until(lambda: now_playing()[0], 45)
+        go_back_to(was_in)
+        if not answering:
+            return "Spotify is taking too long to open, so nothing is playing yet."
+        just_opened = True
 
     before = now_playing()[1]
     result = run_applescript(f'tell application "Spotify" to {ACTIONS[action]}')
     if result.returncode != 0:
         return f"Spotify didn't respond to {action}: {result.stderr.strip()}"
 
-    # don't assume it worked: check, giving the song up to 3 seconds to load
+    # don't assume it worked: check, giving the song a few seconds to load
     wanted = "paused" if action == "pause" else "playing"
-    deadline = time.time() + 3
+    deadline = time.time() + (15 if just_opened else 3)
     changes_song = action in ("skip", "previous")
     state, track = now_playing()
     # after a skip, Spotify still shows the old song for a moment, so wait for a new one too
@@ -62,6 +68,14 @@ def music(action):
     if state == wanted:
         return f"Spotify is now {state}: {track}."
     return f"Tried to {action}, but Spotify says it is {state or 'not responding'}."
+
+
+def whats_playing():
+    # songs change on their own, so always ask Spotify instead of remembering
+    if run_applescript('application "Spotify" is running').stdout.strip() != "true":
+        return "Spotify isn't open, so nothing is playing."
+    state, track = now_playing()
+    return f"Spotify is now {state}: {track}." if state in ("playing", "paused") else "Nothing is playing."
 
 
 # versions nobody means unless they say so
@@ -122,8 +136,14 @@ def spotify_ready():
 
 
 def open_in_background():
-    # -g means "don't bring it forward", -j means "start it hidden"
-    return subprocess.run(["open", "-g", "-j", "-a", "Spotify"], capture_output=True).returncode == 0
+    # -g means "don't bring it forward". The last part makes Spotify share what's in its window
+    # from the start, because it doesn't when it's opened in the background.
+    # It only counts if Spotify was closed.
+    return subprocess.run(["open", "-g", "-a", "Spotify", "--args", "--force-renderer-accessibility"],
+                          capture_output=True).returncode == 0
+
+
+CANT_READ = "Spotify is open, but I can't read its window, so nothing new is playing. Quitting Spotify and asking again should fix it."
 
 
 def search_page(search):
@@ -271,7 +291,7 @@ def artist_in(row, artist):
 @put_back
 def play_song(title, artist=""):
     if not spotify_ready():
-        return "Couldn't open Spotify, so nothing new is playing."
+        return CANT_READ
 
     def find(page):
         songs = [song for song in map(song_in, read_rows(page)) if song]
@@ -292,11 +312,53 @@ def start_song(song):
     return f"Spotify is now playing: {track}." if track else "Pressed play, but Spotify didn't start the song."
 
 
+def like_button():
+    """The song in Spotify's bottom bar, and its like button."""
+    bar = next((x for x in read_spotify() if x["role"] == "AXGroup" and x["name"] == "Now playing bar"), None)
+    items = list(everything([bar])) if bar else []
+    title = next((x["name"] for x in items if x["role"] == "AXLink"), "")
+    button = next((x for x in items if x["role"] == "AXButton"
+                   and x["name"] in ("Add to Liked Songs", "Add to playlist")), None)
+    return title, button
+
+
+@put_back
+def like_current_song():
+    """Add the song that's playing to Rori's liked songs. It never removes one."""
+    state, track = now_playing() if run_applescript('application "Spotify" is running').stdout.strip() == "true" else ("", "")
+    if state not in ("playing", "paused") or not track:
+        return "Nothing is playing, so there's no song to like."
+    if not spotify_ready():
+        return "I couldn't read Spotify, so I didn't add anything."
+
+    def right_song():
+        # a hidden Spotify can still show an older song, so wait until the bar matches what's really playing
+        title, button = like_button()
+        return button if button and title and track.startswith(title + " by ") else None
+
+    button = wait_for_page(right_song, 15)  # usually quick, but slow when the Mac is busy
+    if not button or now_playing()[1] != track:
+        return f"Spotify wasn't showing {track} yet, so I didn't add anything."
+    # this button opens a playlist menu once a song is liked, so don't press it then
+    if button["name"] == "Add to playlist":
+        return f"{track} is already in Rori's liked songs."
+    if not press("Spotify", button):
+        return f"I couldn't press the like button, so I didn't add {track}."
+
+    def liked():
+        now_button = right_song()
+        return now_button and now_button["name"] == "Add to playlist"
+
+    if wait_for_page(liked, 10):
+        return f"Added {track} to Rori's liked songs."
+    return f"I pressed like on {track}, but I can't tell if it worked. Check Spotify."
+
+
 @put_back
 def play_liked_songs():
     """Shuffle all of Rori's liked songs, using the Liked Songs button in Spotify's sidebar."""
     if not spotify_ready():
-        return "Couldn't open Spotify, so nothing new is playing."
+        return CANT_READ
 
     def find_button():
         # only look in the sidebar: lots of strangers' playlists are called "liked songs" too
@@ -304,7 +366,7 @@ def play_liked_songs():
         return next((x for x in everything(library) if x["role"] == "AXButton"
                      and x["name"] in ("Play Liked Songs", "Pause Liked Songs")), None)
 
-    button = wait_until(find_button, 5)
+    button = wait_for_page(find_button, 20)  # the sidebar loads last when Spotify just opened
     if not button:
         return "Couldn't find Liked Songs in Spotify's sidebar, so nothing new is playing."
     run_applescript('tell application "Spotify" to set shuffling to true')
@@ -322,11 +384,13 @@ def play_liked_songs():
 
 @put_back
 def play_artist(artist, liked_only=False):
-    # the model sometimes thinks "liked songs" is an artist
+    # the model sometimes thinks "some music" or "liked songs" is an artist
+    if simplify(artist) in ("", "music", "some music", "any music", "songs", "some songs", "something", "anything", "muisc"):
+        return music("play")
     if simplify(artist) in ("liked songs", "my liked songs", "liked song", "liked", "likes", "my likes", "saved songs"):
         return play_liked_songs()
     if not spotify_ready():
-        return "Couldn't open Spotify, so nothing new is playing."
+        return CANT_READ
 
     def find(page):
         return next(filter(None, (artist_in(row, artist) for row in read_rows(page))), None)
@@ -341,7 +405,7 @@ def play_artist(artist, liked_only=False):
 def play_anything(name):
     """For "play deftones" or "play hello", where it could be an artist or a song."""
     if not spotify_ready():
-        return "Couldn't open Spotify, so nothing new is playing."
+        return CANT_READ
 
     def find(page):
         # whichever one Spotify ranks higher is most likely what Rori meant
@@ -507,3 +571,7 @@ PLAY_LIKED_SONGS_TOOL = {
         "parameters": {"type": "object", "properties": {}},
     },
 }
+
+
+# whats_playing and like_current_song have no description for the model on purpose.
+# Showing it more tools made it worse at picking the others, so quick.py handles those two.
