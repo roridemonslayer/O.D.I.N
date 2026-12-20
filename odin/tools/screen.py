@@ -18,6 +18,8 @@ for lib, name, gives, takes in [
     (ax, "AXUIElementSetAttributeValue", ctypes.c_int, [PTR, PTR, PTR]),
     (ax, "AXUIElementPerformAction", ctypes.c_int, [PTR, PTR]),
     (ax, "AXUIElementSetMessagingTimeout", ctypes.c_int, [PTR, ctypes.c_float]),
+    (ax, "AXUIElementCopyMultipleAttributeValues", ctypes.c_int, [PTR, PTR, ctypes.c_uint32, ctypes.POINTER(PTR)]),
+    (cf, "CFArrayCreate", PTR, [PTR, ctypes.POINTER(PTR), ctypes.c_long, PTR]),
     (cf, "CFStringCreateWithCString", PTR, [PTR, ctypes.c_char_p, ctypes.c_uint32]),
     (cf, "CFStringGetCString", ctypes.c_bool, [PTR, ctypes.c_char_p, ctypes.c_long, ctypes.c_uint32]),
     (cf, "CFURLGetString", PTR, [PTR]),
@@ -42,6 +44,11 @@ NAMES = {
 }
 
 
+# asking for all of these in one go is much faster than one at a time
+WANTED = ("AXRole", "AXDescription", "AXTitle", "AXValue", "AXURL", "AXChildren")
+LIST_RULES = ctypes.addressof(ctypes.c_char.in_dll(cf, "kCFTypeArrayCallBacks"))  # how a Mac list keeps its items
+WANTED_LIST = cf.CFArrayCreate(None, (PTR * len(WANTED))(*[NAMES[n] for n in WANTED]), len(WANTED), LIST_RULES)
+
 RETURN = 36  # the Return key's number on a Mac keyboard
 
 
@@ -55,11 +62,12 @@ def send_key(app_number, letter, key_number=0):
         cf.CFRelease(key)
 
 
-def read_app(app_name, item=None, action=None, words=""):
+def read_app(app_name, item=None, action=None, words="", start=None):
     """Everything on an app's screen, as nested dicts. Empty list if it can't be read.
 
     If it's given an item and an action ("press", "select" or "type"), it does that
     to the item instead, and returns True if it worked.
+    With start (an item's path), it only reads that part of the window, which is much faster.
     None of this needs the app to be in front.
     """
     found = subprocess.run(["pgrep", "-x", app_name], capture_output=True, text=True).stdout.split()
@@ -101,19 +109,44 @@ def read_app(app_name, item=None, action=None, words=""):
     def name_of(element):
         return text(element, "AXDescription") or text(element, "AXTitle") or text(element, "AXValue")
 
+    def as_text(value):
+        if value and cf.CFGetTypeID(value) == cf.CFURLGetTypeID():
+            value = cf.CFURLGetString(value)
+        if not value or cf.CFGetTypeID(value) != cf.CFStringGetTypeID():
+            return ""
+        buffer = ctypes.create_string_buffer(4096)
+        cf.CFStringGetCString(value, buffer, 4096, UTF8)
+        return buffer.value.decode(errors="replace")
+
     def read(element, path):
-        role = text(element, "AXRole")
+        values = PTR()
+        if ax.AXUIElementCopyMultipleAttributeValues(element, WANTED_LIST, 0, ctypes.byref(values)) or not values.value:
+            return {"role": "", "name": "", "path": path, "url": "", "children": []}
+        borrowed.append(values.value)
+        role, description, title, value, url, kids = (cf.CFArrayGetValueAtIndex(values.value, i) for i in range(len(WANTED)))
+        if not kids or cf.CFGetTypeID(kids) != cf.CFArrayGetTypeID():
+            kids = None
+        role = as_text(role)
         return {
             "role": role,
-            "name": name_of(element),
+            "name": as_text(description) or as_text(title) or as_text(value),
             "path": path,  # directions to this item, e.g. 1st window > 3rd child > 2nd child
-            "url": text(element, "AXURL") if role == "AXLink" else "",
-            "children": [read(c, path + (i,)) for i, c in enumerate(children(element))] if len(path) < 60 else [],
+            "url": as_text(url) if role == "AXLink" else "",
+            "children": [read(cf.CFArrayGetValueAtIndex(kids, i), path + (i,)) for i in range(cf.CFArrayGetCount(kids))]
+                        if kids and len(path) < 60 else [],
         }
 
     app = ax.AXUIElementCreateApplication(int(found[0]))
     ax.AXUIElementSetMessagingTimeout(app, 3)
     try:
+        if not item and start:
+            options, element = windows(), None
+            for step in start:
+                if step >= len(options):
+                    return []
+                element = options[step]
+                options = children(element)
+            return [read(element, tuple(start))] if element else []
         if not item:
             return [read(window, (i,)) for i, window in enumerate(windows())]
 

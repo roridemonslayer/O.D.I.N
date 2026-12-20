@@ -101,7 +101,7 @@ def show_labels():
         'tell application "System Events" to tell process "Spotify"'
         ' to set value of attribute "AXEnhancedUserInterface" to true'
     )
-    return any(item["role"] == "AXLink" for item in read_spotify())
+    return any(item["role"] == "AXLink" for item in read_part("page"))
 
 
 def simplify(text):
@@ -111,13 +111,39 @@ def simplify(text):
 
 
 def read_spotify():
-    """Everything on Spotify's screen, as one flat list. Works while it's hidden."""
+    """Everything on Spotify's screen, as one flat list. Works while it's hidden, but it's slow:
+    the window has thousands of things in it. Use read_part when only one part is needed."""
     return list(everything(read_app("Spotify")))
+
+
+PARTS = {}  # where each part of the window is, so it only has to be found once
+
+
+def is_part(item, name):
+    if name == "page":  # the middle of the window. Its name changes, like "Search for ivy | Spotify"
+        return item["role"] == "AXGroup" and item["name"].endswith("| Spotify")
+    return item["role"] in ("AXGroup", "AXTable") and item["name"] == name
+
+
+def read_part(name):
+    """Only one part of Spotify's window: "page" (the middle), "Now playing bar" or "Your Library".
+    Reading a part takes about a third of a second, and the whole window over a second."""
+    if name in PARTS:
+        part = read_app("Spotify", start=PARTS[name])
+        if part and is_part(part[0], name):
+            return list(everything(part))
+    # first time, or the layout changed: read everything once to find it again
+    items = read_spotify()
+    found = next((x for x in items if is_part(x, name)), None)
+    if not found:
+        return items
+    PARTS[name] = found["path"]
+    return list(everything([found]))
 
 
 def spotify_ready():
     """Make sure Spotify is open and readable, without bringing it to the front."""
-    if any(item["role"] == "AXLink" for item in read_spotify()):
+    if any(item["role"] == "AXLink" for item in read_part("page")):
         return True
     was_in = app_in_front()
     # if it's already running, "open" makes Spotify jump forward even with -g,
@@ -149,7 +175,7 @@ CANT_READ = "Spotify is open, but I can't read its window, so nothing new is pla
 def search_page(search):
     """What's on the search page, once it's showing this search and not an older one."""
     wanted = simplify("Search for " + search).replace(" ", "")
-    for item in read_spotify():
+    for item in read_part("page"):
         page = simplify(item["name"].replace("| Spotify", "").replace("+", " ")).replace(" ", "")
         if item["role"] == "AXGroup" and page == wanted:
             return list(everything([item]))
@@ -178,8 +204,15 @@ def put_back(function):
     return wrapped
 
 
+search_box = None  # remembered, because finding it means reading the whole window
+
+
 def find_search_box():
-    return next((x for x in read_spotify() if x["name"] == "What do you want to play?"), None)
+    global search_box
+    # selecting it also checks it's still there and still the search box
+    if not (search_box and select("Spotify", search_box)):
+        search_box = next((x for x in read_spotify() if x["name"] == "What do you want to play?"), None)
+    return search_box
 
 
 def wait_for_page(check, seconds):
@@ -314,22 +347,23 @@ def start_song(song):
 
 def like_button():
     """The song in Spotify's bottom bar, and its like button."""
-    bar = next((x for x in read_spotify() if x["role"] == "AXGroup" and x["name"] == "Now playing bar"), None)
-    items = list(everything([bar])) if bar else []
+    items = read_part("Now playing bar")
+    if not items or items[0]["name"] != "Now playing bar":
+        items = []
     title = next((x["name"] for x in items if x["role"] == "AXLink"), "")
     button = next((x for x in items if x["role"] == "AXButton"
                    and x["name"] in ("Add to Liked Songs", "Add to playlist")), None)
     return title, button
 
 
-@put_back
-def like_current_song():
-    """Add the song that's playing to Rori's liked songs. It never removes one."""
+def current_song_button(doing):
+    """The song that's playing and its like button, once Spotify's bar is showing that song.
+    Returns (song, button), or (None, a sentence saying why not)."""
     state, track = now_playing() if run_applescript('application "Spotify" is running').stdout.strip() == "true" else ("", "")
     if state not in ("playing", "paused") or not track:
-        return "Nothing is playing, so there's no song to like."
+        return None, f"Nothing is playing, so there's no song to {doing}."
     if not spotify_ready():
-        return "I couldn't read Spotify, so I didn't add anything."
+        return None, "I couldn't read Spotify, so I didn't change anything."
 
     def right_song():
         # a hidden Spotify can still show an older song, so wait until the bar matches what's really playing
@@ -338,20 +372,58 @@ def like_current_song():
 
     button = wait_for_page(right_song, 15)  # usually quick, but slow when the Mac is busy
     if not button or now_playing()[1] != track:
-        return f"Spotify wasn't showing {track} yet, so I didn't add anything."
+        return None, f"Spotify wasn't showing {track} yet, so I didn't change anything."
+    return track, button
+
+
+def bar_button_says(track, name):
+    title, button = like_button()
+    return bool(button) and track.startswith(title + " by ") and button["name"] == name
+
+
+@put_back
+def like_current_song():
+    """Add the song that's playing to Rori's liked songs."""
+    track, button = current_song_button("like")
+    if not track:
+        return button
     # this button opens a playlist menu once a song is liked, so don't press it then
     if button["name"] == "Add to playlist":
         return f"{track} is already in Rori's liked songs."
     if not press("Spotify", button):
         return f"I couldn't press the like button, so I didn't add {track}."
 
-    def liked():
-        now_button = right_song()
-        return now_button and now_button["name"] == "Add to playlist"
-
-    if wait_for_page(liked, 10):
+    if wait_for_page(lambda: bar_button_says(track, "Add to playlist"), 10):
         return f"Added {track} to Rori's liked songs."
     return f"I pressed like on {track}, but I can't tell if it worked. Check Spotify."
+
+
+def menu_item(names, role=None):
+    return next((x for x in read_spotify() if x["name"] in names and (not role or x["role"] == role)), None)
+
+
+@put_back
+def unlike_current_song():
+    """Take the song that's playing out of Rori's liked songs, through the "Saved in" menu."""
+    track, button = current_song_button("remove")
+    if not track:
+        return button
+    if button["name"] == "Add to Liked Songs":
+        return f"{track} isn't in Rori's liked songs."
+    # once a song is liked, this button opens a menu where Liked Songs can be unticked
+    if not press("Spotify", button):
+        return f"I couldn't open Spotify's menu, so {track} is still in Rori's liked songs."
+    liked = wait_for_page(lambda: menu_item(["Liked Songs"], "AXMenuItem"), 5)
+    done = liked and press("Spotify", liked) and wait_for_page(lambda: menu_item(["Done"], "AXButton"), 5)
+    if done and press("Spotify", done):
+        if wait_for_page(lambda: bar_button_says(track, "Add to Liked Songs"), 10):
+            return f"Removed {track} from Rori's liked songs."
+        return f"I pressed remove on {track}, but I can't tell if it worked. Check Spotify."
+    # something didn't go as expected, so close the menu without saving anything
+    cancel = menu_item(["Cancel"], "AXButton")
+    if cancel:
+        press("Spotify", cancel)
+    return f"I couldn't remove {track}, so it's still in Rori's liked songs."
 
 
 @put_back
@@ -362,8 +434,10 @@ def play_liked_songs():
 
     def find_button():
         # only look in the sidebar: lots of strangers' playlists are called "liked songs" too
-        library = [x for x in read_spotify() if x["role"] == "AXTable" and x["name"] == "Your Library"]
-        return next((x for x in everything(library) if x["role"] == "AXButton"
+        library = read_part("Your Library")
+        if not library or library[0]["name"] != "Your Library":
+            return None
+        return next((x for x in library if x["role"] == "AXButton"
                      and x["name"] in ("Play Liked Songs", "Pause Liked Songs")), None)
 
     button = wait_for_page(find_button, 20)  # the sidebar loads last when Spotify just opened
@@ -474,7 +548,7 @@ def play_liked(artist):
 
     def artist_page():
         nonlocal before, since
-        items = read_spotify()
+        items = read_part("page")
         liked = next((x for x in items if x["url"].endswith(ending)), None)
         if liked:
             return liked
@@ -493,7 +567,7 @@ def play_liked(artist):
     press("Spotify", liked)
 
     def liked_page():
-        items = read_spotify()
+        items = read_part("page")
         if not any(x["name"] == "Liked Songs by " + name for x in items):
             return None
         return [row["button"] for row in read_rows(items) if row["button"] and " by " in row["button"]["name"]]
@@ -573,5 +647,5 @@ PLAY_LIKED_SONGS_TOOL = {
 }
 
 
-# whats_playing and like_current_song have no description for the model on purpose.
-# Showing it more tools made it worse at picking the others, so quick.py handles those two.
+# whats_playing, like_current_song and unlike_current_song have no description for the model on purpose.
+# Showing it more tools made it worse at picking the others, so quick.py handles those.

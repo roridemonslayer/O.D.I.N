@@ -66,6 +66,9 @@ def quick_command(text):
     if re.fullmatch(rf"(?:add|save|put) {this} (?:to|in|into|on) (?:{MY_LIKES})|(?:like|heart) (?:this|this one|(?:this|the|the current) (?:song|track))"
                     r"|save (?:this|the|the current) (?:song|track)", said):
         return call("like_current_song", {})
+    if re.fullmatch(rf"(?:remove|take|delete) {this}(?: out)? (?:from|of) (?:{MY_LIKES})|(?:unlike|unheart|unsave) {this}"
+                    rf"|(?:remove|take) (?:from|out of) (?:{MY_LIKES})", said):
+        return call("unlike_current_song", {})
     if found := re.fullmatch(r"open (?:up )?(.+)", said):
         # "open notes and calculator" is two apps, "open notes and play hello" isn't
         apps = [re.sub(r"^(?:open|my|the) ", "", part) for part in re.split(r",? and |, ?", found[1])]
