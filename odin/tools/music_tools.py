@@ -293,7 +293,38 @@ def start_song(song):
 
 
 @put_back
+def play_liked_songs():
+    """Shuffle all of Rori's liked songs, using the Liked Songs button in Spotify's sidebar."""
+    if not spotify_ready():
+        return "Couldn't open Spotify, so nothing new is playing."
+
+    def find_button():
+        # only look in the sidebar: lots of strangers' playlists are called "liked songs" too
+        library = [x for x in read_spotify() if x["role"] == "AXTable" and x["name"] == "Your Library"]
+        return next((x for x in everything(library) if x["role"] == "AXButton"
+                     and x["name"] in ("Play Liked Songs", "Pause Liked Songs")), None)
+
+    button = wait_until(find_button, 5)
+    if not button:
+        return "Couldn't find Liked Songs in Spotify's sidebar, so nothing new is playing."
+    run_applescript('tell application "Spotify" to set shuffling to true')
+    # a button that says Pause means the list is already playing
+    if button["name"].startswith("Play"):
+        if not press("Spotify", button):
+            return "Couldn't press play, so nothing new is playing."
+        # the button flips to Pause once the list is really playing
+        if not wait_for_page(lambda: (find_button() or {"name": ""})["name"].startswith("Pause"), 6):
+            return "Pressed play, but Spotify didn't start the liked songs."
+    run_applescript('tell application "Spotify" to next track')  # or it picks up at the last song played
+    track = settled_track()
+    return f"Spotify is now playing: {track}, from Rori's liked songs." if track else "Spotify didn't start the liked songs."
+
+
+@put_back
 def play_artist(artist, liked_only=False):
+    # the model sometimes thinks "liked songs" is an artist
+    if simplify(artist) in ("liked songs", "my liked songs", "liked song", "liked", "likes", "my likes", "saved songs"):
+        return play_liked_songs()
     if not spotify_ready():
         return "Couldn't open Spotify, so nothing new is playing."
 
@@ -456,7 +487,7 @@ PLAY_ARTIST_TOOL = {
     "type": "function",
     "function": {
         "name": "play_artist",
-        "description": "Play music by an artist when Rori names an artist but no song, like 'play some Deftones' or 'play Deftones from my liked songs'.",
+        "description": "Play music by an artist when Rori names an artist but no song, like 'play some Deftones' or 'play Deftones from my liked songs'. If Rori wants their liked songs but names no artist, use play_liked_songs instead.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -465,5 +496,14 @@ PLAY_ARTIST_TOOL = {
             },
             "required": ["artist"],
         },
+    },
+}
+
+PLAY_LIKED_SONGS_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "play_liked_songs",
+        "description": "Shuffle all of Rori's own liked (saved) songs. Use this when Rori wants their liked songs, saved songs or likes and doesn't name an artist, like 'play my liked songs'.",
+        "parameters": {"type": "object", "properties": {}},
     },
 }

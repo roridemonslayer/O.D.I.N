@@ -1,12 +1,13 @@
 #here we are goign to do our looping
 from llm import chat, warm_up
 from quick import quick_command
+from keyboard import ask
 import sys 
 import threading
 sys.path.append("../tools")
 from time_tools import TIME_TOOL, get_time, DATE_TOOL, get_date
 from app_tools import OPEN_APP_TOOL, open_app
-from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song, PLAY_ARTIST_TOOL, play_artist, play_anything
+from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song, PLAY_ARTIST_TOOL, play_artist, PLAY_LIKED_SONGS_TOOL, play_liked_songs, play_anything
 from permissions import ask_for_accessibility
 
 
@@ -76,12 +77,13 @@ TOOLS =   {
     "music": music,
     "play_song": play_song,
     "play_artist": play_artist,
+    "play_liked_songs": play_liked_songs,
     "play_anything": play_anything,  # only quick.py uses this one
 }
-TOOL_SCHEMAS = [TIME_TOOL, DATE_TOOL, OPEN_APP_TOOL, MUSIC_TOOL, PLAY_SONG_TOOL, PLAY_ARTIST_TOOL]
+TOOL_SCHEMAS = [TIME_TOOL, DATE_TOOL, OPEN_APP_TOOL, MUSIC_TOOL, PLAY_SONG_TOOL, PLAY_ARTIST_TOOL, PLAY_LIKED_SONGS_TOOL]
 
 MAX_STEPS = 5
-PLAY_TOOLS = ("play_song", "play_artist", "play_anything")
+PLAY_TOOLS = ("play_song", "play_artist", "play_liked_songs", "play_anything")
 MUSIC_TOOLS = PLAY_TOOLS + ("music",)
 EXTRA_WORDS = {"and", "then", "also", "plus", ","}  # hints that Rori asked for more than one thing
 NOW = "Spotify is now "  # how every music result starts when it worked
@@ -118,7 +120,7 @@ def show(words):
 
 
 while True:
-    text = input("You: ")
+    text = ask("You: ")
     if text.strip().lower() in ("bye", "exit", "quit"):
         break
 

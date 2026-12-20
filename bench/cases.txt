@@ -1,0 +1,101 @@
+# what Rori says | what ODIN should do ("none" = just talk, " + " = more than one thing)
+# real: things that actually broke
+play some songs in my liked song | play_liked_songs
+can you play any songs by steve lacy ? | play_artist artist=steve lacy
+ugh not this one, next | music action=skip
+can you turn the music off for a sec | music action=pause
+shh i'm on a call, cut the music | music action=pause
+ok you can turn it back on | music action=play
+open calculator and notes | open_app name=calculator + open_app name=notes
+# whole liked list
+play my liked songs | play_liked_songs
+play songs from my likes | play_liked_songs
+put on my liked songs | play_liked_songs
+shuffle my liked songs | play_liked_songs
+play something i liked | play_liked_songs
+play my saved songs | play_liked_songs
+can u play my likes | play_liked_songs
+play a random song from my liked | play_liked_songs
+i wanna hear my liked songs | play_liked_songs
+play music from my liked songs pls | play_liked_songs
+# liked songs by one artist
+play some deftones in my liked song | play_artist artist=deftones liked_only=true
+play deftones from my liked songs | play_artist artist=deftones liked_only=true
+play sza but only the ones i liked | play_artist artist=sza liked_only=true
+play my liked songs by drake | play_artist artist=drake liked_only=true
+put on the frank ocean songs i saved | play_artist artist=frank ocean liked_only=true
+play liked songs by ariana grande | play_artist artist=ariana grande liked_only=true
+# artists
+play some sza | play_artist artist=sza
+put on some frank ocean | play_artist artist=frank ocean
+can you play drake | play_artist artist=drake
+i'm in the mood for deftones | play_artist artist=deftones
+play songs by tyler the creator | play_artist artist=tyler the creator
+throw on some kendrick lamar | play_artist artist=kendrick lamar
+lemme hear some beyonce | play_artist artist=beyonce
+play music by the weeknd | play_artist artist=the weeknd
+# songs
+play ghostin by ariana grande | play_song title=ghostin artist=ariana grande
+play ivy by frank ocean | play_song title=ivy artist=frank ocean
+i wanna hear digital bath, the deftones one | play_song title=digital bath artist=deftones
+put on hello by adele | play_song title=hello artist=adele
+can u play kill bill by sza pls | play_song title=kill bill artist=sza
+play stop the music by rihanna | play_song title=stop the music artist=rihanna
+play the song passionfruit by drake | play_song title=passionfruit artist=drake
+play stand by me by ben e king | play_song title=stand by me artist=ben e king
+throw on nights by frank ocean | play_song title=nights artist=frank ocean
+play location from khalid | play_song title=location artist=khalid
+# controls
+skip | music action=skip
+next one pls | music action=skip
+skip this one | music action=skip
+change the song | music action=skip
+pause | music action=pause
+stop the music please | music action=pause
+kill the music real quick | music action=pause
+pause for a min | music action=pause
+unpause | music action=play
+ok i'm done, put the music back on | music action=play
+keep the music going | music action=play
+start the music again | music action=play
+go back to the last song | music action=previous
+play the previous one | music action=previous
+run that last song back | music action=previous
+# apps, time, date
+open notes | open_app name=notes
+pull up my notes | open_app name=notes
+can you get spotify up for me | open_app name=spotify
+launch safari | open_app name=safari
+open up my calendar | open_app name=calendar
+i need the calculator | open_app name=calculator
+open messages and photos | open_app name=messages + open_app name=photos
+what time is it | get_time
+got the time? | get_time
+whats the time rn | get_time
+what day is it | get_date
+whats todays date | get_date
+what year is it | get_date
+is it friday yet | get_date
+what month are we in | get_date
+# two things at once
+play hello by adele and tell me the time | play_song title=hello artist=adele + get_time
+open notes and play some sza | open_app name=notes + play_artist artist=sza
+pause the music and open messages | music action=pause + open_app name=messages
+what's the time and the date | get_time + get_date
+# just talking
+i'm so tired today | none
+how are you? | none
+who made you? | none
+i love this song | none
+i've been listening to music all day | none
+i need a break | none
+i like to play games | none
+i can't stop listening to deftones | none
+my liked songs are such a mess lol | none
+do you like frank ocean | none
+i skipped class today | none
+i opened up to my friend today | none
+what's your favorite song | none
+i ran out of time on my exam | none
+thanks | none
+good night | none

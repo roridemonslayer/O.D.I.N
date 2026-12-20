@@ -1,0 +1,49 @@
+# The hidden set. Only its total score is shown, so nobody (or no agent) can tune ODIN to these.
+play a song from my liked songs | play_liked_songs
+play stuff from my likes | play_liked_songs
+just play my likes | play_liked_songs
+play one of my liked songs | play_liked_songs
+throw on my liked songs | play_liked_songs
+start my liked songs playlist | play_liked_songs
+play some of my saved music | play_liked_songs
+play some drake off my liked songs | play_artist artist=drake liked_only=true
+play the beyonce songs i liked | play_artist artist=beyonce liked_only=true
+only play sza songs that i've liked | play_artist artist=sza liked_only=true
+play liked kendrick lamar songs | play_artist artist=kendrick lamar liked_only=true
+let's do some ariana grande | play_artist artist=ariana grande
+gimme some tyler the creator | play_artist artist=tyler the creator
+can we listen to khalid | play_artist artist=khalid
+play anything by deftones | play_artist artist=deftones
+play pink + white by frank ocean | play_song title=pink white artist=frank ocean
+put on snooze by sza | play_song title=snooze artist=sza
+i wanna listen to change by deftones | play_song title=change artist=deftones
+play that song halo by beyonce | play_song title=halo artist=beyonce
+could you put on humble by kendrick lamar | play_song title=humble artist=kendrick lamar
+next song please | music action=skip
+skip it i'm bored of this | music action=skip
+turn the music off please | music action=pause
+hold on, pause it | music action=pause
+mom's calling, stop the music | music action=pause
+resume please | music action=play
+you can play the music again | music action=play
+go back a song | music action=previous
+open up safari | open_app name=safari
+can you open photos | open_app name=photos
+bring up the calendar app | open_app name=calendar
+open notes and calculator | open_app name=notes + open_app name=calculator
+do you know what time it is | get_time
+what time is it right now | get_time
+what's today | get_date
+what's the date today | get_date
+tell me what day it is | get_date
+skip this and tell me the time | music action=skip + get_time
+open safari and play ivy by frank ocean | open_app name=safari + play_song title=ivy artist=frank ocean
+that song was so good | none
+music helps me focus | none
+i liked that concert | none
+i don't have time for this | none
+i paused my netflix subscription | none
+i play guitar | none
+my professor opened with a joke | none
+what should i eat | none
+long day | none
