@@ -100,6 +100,15 @@ def quick_command(text):
         name = re.sub(r"^(?:public|spotify'?s?) ", "", found[1] or found[2])
         everywhere = bool(found[3]) or name != (found[1] or found[2])
         return call("play_playlist", {"name": name, **({"everywhere": True} if everywhere else {})})
+    # "play frank ocean's second most popular song", "play the 3rd most popular song by sza"
+    ranks = {"top": 1, "first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4, "fifth": 5, "5th": 5,
+             "sixth": 6, "6th": 6, "seventh": 7, "7th": 7, "eighth": 8, "8th": 8, "ninth": 9, "9th": 9, "tenth": 10, "10th": 10}
+    number = "|".join(ranks)
+    if found := re.fullmatch(rf"play (.+?)(?:'s|s') ({number})(?: most popular| biggest| most played)? (?:song|track|hit)", play) \
+            or re.fullmatch(rf"play (?:the |their )?({number})(?: most popular| biggest| most played)? (?:song|track|hit) (?:by|from) (.+)", play):
+        artist, nth = (found[1], found[2]) if found[1] not in ranks else (found[2], found[1])
+        if "most" in play or "biggest" in play or nth == "top":
+            return call("play_artist", {"artist": artist, "rank": ranks[nth]})
     if play != said and " by " not in play:
         return None
     said = play

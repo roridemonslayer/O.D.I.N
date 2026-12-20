@@ -457,7 +457,7 @@ def play_liked_songs():
 
 
 @put_back
-def play_artist(artist, liked_only=False):
+def play_artist(artist, liked_only=False, rank=None):
     # the model sometimes thinks "some music" or "liked songs" is an artist
     if simplify(artist) in ("", "music", "some music", "any music", "songs", "some songs", "something", "anything", "muisc"):
         return music("play")
@@ -472,7 +472,48 @@ def play_artist(artist, liked_only=False):
     found = search_spotify(artist, find)
     if not found:
         return f"Couldn't find an artist called {artist} on Spotify. Nothing new is playing."
+    if rank:
+        return play_ranked(found, int(rank))
     return play_liked(found) if liked_only else start_artist(found)
+
+
+def popular_buttons(name):
+    """The play buttons in the artist's Popular list, in order, or None while it loads."""
+    items = read_part("page")
+    # the page's name is "Listen to SZA Songs | Spotify", so an older artist's page doesn't count
+    if not items or not items[0]["name"].startswith("Listen to " + name):
+        return None
+    buttons = {}
+    for row in everything([x for x in items if x["role"] == "AXTable"][:1]):
+        number = row["name"].split(" ", 1)[0]
+        if row["role"] == "AXRow" and number.isdigit():
+            buttons[int(number)] = next((x for x in everything([row]) if x["role"] == "AXButton"
+                                         and x["name"].startswith(("Play ", "Pause "))), None)
+    return buttons or None
+
+
+def play_ranked(artist, rank):
+    """Play the artist's 1st to 10th most popular song, from their page's Popular list."""
+    name = artist["name"]
+    if not 1 <= rank <= 10:
+        return f"Spotify only shows {name}'s top 10 songs, so pick a number from 1 to 10. Nothing new is playing."
+    press("Spotify", artist["link"])
+    buttons = wait_for_page(lambda: popular_buttons(name), 12)
+    if buttons and rank not in buttons:
+        # only 5 show until "See more" is pressed
+        more = next((x for x in read_part("page") if x["role"] == "AXButton" and x["name"] == "See more"), None)
+        if more and press("Spotify", more):
+            buttons = wait_for_page(lambda: (popular_buttons(name) or {}).get(rank) and popular_buttons(name), 8) or buttons
+    button = (buttons or {}).get(rank)
+    if not button:
+        return f"Couldn't read {name}'s popular songs, so nothing new is playing."
+    title = simplify(button["name"].split(" ", 1)[1].rsplit(" by ", 1)[0])
+    if button["name"].startswith("Play") and not press("Spotify", button):
+        return "Couldn't press play, so nothing new is playing."
+    track = wait_for_song(lambda track: title in simplify(track))
+    if not track:
+        return "Pressed play, but Spotify didn't start the song."
+    return f"Spotify is now playing: {track}, {name}'s number {rank} most popular song."
 
 
 @put_back
@@ -686,6 +727,7 @@ PLAY_ARTIST_TOOL = {
             "properties": {
                 "artist": {"type": "string", "description": "The artist's name, e.g. Deftones"},
                 "liked_only": {"type": "boolean", "description": "Only include this, as true, if Rori asks for their liked or saved songs. Otherwise leave it out."},
+                "rank": {"type": "integer", "description": "Only include this if Rori asks for a song by popularity, e.g. 2 for 'second most popular' or 1 for 'top song'. Otherwise leave it out."},
             },
             "required": ["artist"],
         },
