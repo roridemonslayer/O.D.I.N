@@ -710,11 +710,16 @@ def song_credits():
     if not spotify_ready():
         return CANT_READ
     # credits live in the Now playing view on the right. Open it if it's closed
-    if not menu_item(["Credits"], "AXHeading"):
+    # (the Queue panel shares that spot, so it may be showing instead)
+    for attempt in range(2):
+        if menu_item(["Credits"], "AXHeading"):
+            break
         view = menu_item(["Now playing view"], "AXButton")
-        if not (view and press("Spotify", view) and wait_for_page(lambda: menu_item(["Credits"], "AXHeading"), 5)):
-            return f"Couldn't open Spotify's credits for {track}."
-    show_all = wait_for_page(lambda: menu_item(["Show all"], "AXButton"), 5)
+        if view and press("Spotify", view) and wait_for_page(lambda: menu_item(["Credits"], "AXHeading"), 8):
+            break
+    else:
+        return f"Couldn't open Spotify's credits for {track}."
+    show_all = wait_for_page(lambda: menu_item(["Show all"], "AXButton"), 10)
     if not (show_all and press("Spotify", show_all)):
         return f"Couldn't open Spotify's credits for {track}."
 
@@ -768,6 +773,10 @@ def up_next(count=4):
         # the Queue panel is closed, so open it
         button = menu_item(["Queue"], "AXCheckBox")
         coming = button and press("Spotify", button) and wait_for_page(songs, 5)
+    # Queue and Now playing (where the credits are) share one panel, so switch it back
+    view = menu_item(["Now playing view"], "AXButton")
+    if view:
+        press("Spotify", view)
     return [f"{title} by {artist}" if artist else title for title, artist in coming or []]
 
 
