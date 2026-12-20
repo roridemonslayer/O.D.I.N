@@ -72,6 +72,10 @@ def quick_command(text):
                     rf"|(?:remove|take) (?:from|out of) (?:{MY_LIKES})|(?:remove|delete) {this}"
                     rf"|(?:take|get) {this} (?:off|out of) (?:{MY_LIKES})|(?:un-like|dislike) {this}", said):
         return call("unlike_current_song", {})
+    # "is it in my liked songs already", "did i like this song"
+    if re.fullmatch(rf"(?:is|r|are) {this} (?:already |even )?(?:in|on|one of) (?:{MY_LIKES})(?: already| yet)?|(?:did|have) i (?:already )?(?:like|liked|save|saved) {this}(?: already| yet)?"
+                    rf"|is {this} (?:liked|saved)(?: already| yet)?", said):
+        return call("is_liked", {})
     if found := re.fullmatch(r"open (?:up )?(.+)", said):
         # "open notes and calculator" is two apps, "open notes and play hello" isn't
         apps = [re.sub(r"^(?:open|my|the) ", "", part) for part in re.split(r",? and |, ?", found[1])]

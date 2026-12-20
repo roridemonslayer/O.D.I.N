@@ -686,6 +686,65 @@ def play_playlist(name, everywhere=False):
     return f"Spotify is now playing: {track}, from {where} {title}."
 
 
+
+@put_back
+def is_liked():
+    """Whether the song that's playing is in Rori's liked songs."""
+    track, button = current_song_button("check")
+    if not track:
+        return button
+    if button["name"] == "Add to playlist":
+        return f"Yes, {track} is already in Rori's liked songs."
+    return f"No, {track} isn't in Rori's liked songs yet."
+
+
+CREDIT_SECTIONS = ("Artist", "Composition & Lyrics", "Production & Engineering", "Performers", "Sources")
+
+
+@put_back
+def song_credits():
+    """Who made the song that's playing: artists, writers, producers, performers and label, from Spotify's Credits."""
+    state, track = now_playing() if run_applescript('application "Spotify" is running').stdout.strip() == "true" else ("", "")
+    if state not in ("playing", "paused") or not track:
+        return "Nothing is playing, so there are no credits to read."
+    if not spotify_ready():
+        return CANT_READ
+    # credits live in the Now playing view on the right. Open it if it's closed
+    if not menu_item(["Credits"], "AXHeading"):
+        view = menu_item(["Now playing view"], "AXButton")
+        if not (view and press("Spotify", view) and wait_for_page(lambda: menu_item(["Credits"], "AXHeading"), 5)):
+            return f"Couldn't open Spotify's credits for {track}."
+    show_all = wait_for_page(lambda: menu_item(["Show all"], "AXButton"), 5)
+    if not (show_all and press("Spotify", show_all)):
+        return f"Couldn't open Spotify's credits for {track}."
+
+    def credits():
+        items = read_spotify()
+        box = next((x for x in items if x["role"] == "AXGroup" and x["name"] == "Credits"), None)
+        if not box:
+            return None
+        texts = [x["name"].strip() for x in everything([box]) if x["role"] == "AXStaticText" and x["name"].strip()]
+        return texts if "Artist" in texts else None
+
+    texts = wait_for_page(credits, 6)
+    close = menu_item(["Close"], "AXButton")
+    if close:
+        press("Spotify", close)
+    if not texts:
+        return f"Couldn't read the credits for {track}."
+    # "Artist, Adam Brock, Main Artist, Composition & Lyrics, ..." -> one line per section
+    lines, current = [], None
+    for text in texts[texts.index("Artist"):]:
+        if text in ("Report error", "•"):
+            continue
+        if text in CREDIT_SECTIONS:
+            current = ["Label" if text == "Sources" else text]
+            lines.append(current)
+        elif current:
+            current.append(text)
+    words = ". ".join(f"{line[0]}: {', '.join(line[1:])}" for line in lines if len(line) > 1)
+    return f"Spotify's credits for {track}. Each name is followed by their roles. {words}."
+
 MUSIC_TOOL = {
     "type": "function",
     "function": {
@@ -779,6 +838,16 @@ UNLIKE_TOOL = {
     "function": {
         "name": "unlike_current_song",
         "description": "Remove the song that's playing right now from Rori's liked songs, like 'remove this song' or 'unlike it'.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+}
+
+
+CREDITS_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "song_credits",
+        "description": "Get who made the song that's playing: producers, writers, performers and label. Use it when Rori asks who produced, wrote or made the song.",
         "parameters": {"type": "object", "properties": {}},
     },
 }
