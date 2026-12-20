@@ -36,8 +36,11 @@ def music(action):
 
     # talking to a closed app would open it, so check first
     running = run_applescript('application "Spotify" is running')
-    if running.stdout.strip() != "true" and action != "play":
-        return "Spotify isn't open, so nothing is playing."
+    if running.stdout.strip() != "true":
+        if action != "play":
+            return "Spotify isn't open, so nothing is playing."
+        if not spotify_ready():  # opens it in the background
+            return "Couldn't open Spotify, so nothing is playing."
 
     before = now_playing()[1]
     result = run_applescript(f'tell application "Spotify" to {ACTIONS[action]}')
@@ -102,10 +105,25 @@ def spotify_ready():
     """Make sure Spotify is open and readable, without bringing it to the front."""
     if any(item["role"] == "AXLink" for item in read_spotify()):
         return True
-    # -g means "in the background"
-    if subprocess.run(["open", "-g", "-a", "Spotify"], capture_output=True).returncode != 0:
+    was_in = app_in_front()
+    # if it's already running, "open" makes Spotify jump forward even with -g,
+    # so only use it when there's no window to read
+    if not read_app("Spotify") and not open_in_background():
         return False
-    return bool(wait_until(show_labels, 30))
+
+    def ready():
+        # Spotify can jump forward by itself while it starts, so send Rori straight back
+        go_back_to(was_in)
+        return show_labels()
+
+    is_ready = bool(wait_until(ready, 30))
+    go_back_to(was_in)
+    return is_ready
+
+
+def open_in_background():
+    # -g means "don't bring it forward", -j means "start it hidden"
+    return subprocess.run(["open", "-g", "-j", "-a", "Spotify"], capture_output=True).returncode == 0
 
 
 def search_page(search):
@@ -122,16 +140,21 @@ def app_in_front():
     return run_applescript('tell application "System Events" to return name of first process whose frontmost is true').stdout.strip()
 
 
+def go_back_to(was_in):
+    """If Spotify came forward, return Rori to the app they were in."""
+    if was_in and was_in != "Spotify" and app_in_front() == "Spotify":
+        run_applescript(f'tell application "System Events" to set frontmost of process "{was_in}" to true')
+
+
 def put_back(function):
-    """If a tool has to bring Spotify forward, return Rori to the app they were in."""
+    """Nothing here brings Spotify forward on purpose, but if it happens, undo it."""
     @wraps(function)
     def wrapped(*args, **kwargs):
         was_in = app_in_front()
         try:
             return function(*args, **kwargs)
         finally:
-            if was_in and was_in != "Spotify" and app_in_front() == "Spotify":
-                run_applescript(f'tell application "System Events" to set frontmost of process "{was_in}" to true')
+            go_back_to(was_in)
     return wrapped
 
 
@@ -153,13 +176,14 @@ def wait_for_page(check, seconds):
 
 def search_spotify(search, find):
     """Type into Spotify's search box, then return whatever find() spots in the results."""
-    for attempt in range(2):
+    for attempt in range(3):
         search_box = wait_until(find_search_box, 5)
         typed = search_box and type_into("Spotify", search_box, search)
         if typed and wait_for_page(lambda: search_page(search), 4):
             break
-        # it isn't reacting in the background, so bring it forward and try once more
-        subprocess.run(["open", "-a", "Spotify"], capture_output=True)
+        # it isn't reacting, so ask for its labels again and retry. Never bring it forward:
+        # Rori would rather hear "couldn't find it" than have Spotify pop up
+        show_labels()
     else:
         return None
 
