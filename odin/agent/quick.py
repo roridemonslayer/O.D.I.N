@@ -10,13 +10,18 @@ EXACT = {
     "resume": ("music", {"action": "play"}),
     "previous": ("music", {"action": "previous"}),
     "time": ("get_time", {}),
+    "date": ("get_date", {}),
 }
 SAME_AS = {
     "skip": ["skip", "next", "skip this", "skip it", "skip this song", "skip the song", "next song", "play the next song"],
-    "pause": ["pause", "stop", "pause it", "pause the music", "pause music", "stop the music", "stop music", "pause this", "pause the song"],
-    "resume": ["play", "resume", "unpause", "keep playing", "play music", "play some music", "play the music", "resume the music"],
+    "pause": ["pause", "stop", "pause it", "pause the music", "pause music", "stop the music", "stop music", "pause this", "pause the song",
+              "turn the music off", "turn off the music", "turn it off"],
+    "resume": ["play", "resume", "unpause", "keep playing", "play music", "play some music", "play the music", "resume the music",
+               "turn the music back on", "turn it back on", "turn the music on"],
     "previous": ["previous", "go back", "previous song", "last song", "play the last song"],
     "time": ["what time is it", "what's the time", "whats the time", "time"],
+    "date": ["what day is it", "what day is it today", "what's today", "whats today", "what's the date", "whats the date",
+             "what is the date", "what's the date today", "whats the date today", "what's today's date", "whats todays date"],
 }
 PHRASES = {phrase: EXACT[name] for name, phrases in SAME_AS.items() for phrase in phrases}
 
@@ -32,7 +37,7 @@ def quick_command(text):
     """A tool call if the message is a clear command, otherwise None."""
     said = text.lower().strip().rstrip("?!. ")
     said = re.sub(r"^(?:hey |hi |yo |ok |okay )?(?:odin)?[, ]*", "", said)
-    said = re.sub(r"^(?:can|could|will|would) (?:you|u) (?:please |pls )?", "", said)
+    said = re.sub(r"^(?:(?:can|could|will|would) (?:you|u)|(?:you|u) can) (?:please |pls )?", "", said)
     said = re.sub(r"^(?:please|pls) | (?:please|pls|for me)$", "", said).strip()
 
     if said in PHRASES:
