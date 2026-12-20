@@ -590,6 +590,61 @@ def play_liked(artist):
     return f"Spotify is now playing: {track}, from Rori's liked songs."
 
 
+
+def best_name(names, wanted):
+    """The name closest to what Rori said, or None if nothing is close."""
+    want = simplify(wanted).removesuffix(" playlist").strip()
+    scored = [(1.0 if simplify(n) == want else 0.9 if want and want in simplify(n) else
+               SequenceMatcher(None, want, simplify(n)).ratio(), n) for n in names]
+    score, name = max(scored, default=(0, None))
+    return name if score > 0.75 else None
+
+
+def library_playlist(name):
+    """The play button of one of Rori's own playlists in the sidebar, or None."""
+    library = read_part("Your Library")
+    if not library or library[0]["name"] != "Your Library":
+        return None
+    # each playlist has a button like "Intimacy Playlist • Rori"
+    names = {x["name"].split(" Playlist • ")[0].removesuffix(" Pinned").removesuffix(" Downloaded"): x
+             for x in library if x["role"] == "AXButton" and " Playlist • " in x["name"]}
+    found = best_name(names, name)
+    if not found:
+        return None
+    return next((x for x in library if x["role"] == "AXButton"
+                 and x["name"].strip() in ("Play " + found, "Pause " + found)), None)
+
+
+@put_back
+def play_playlist(name, everywhere=False):
+    """Play a playlist: Rori's own first, then all of Spotify, unless Rori asked for a public one."""
+    if simplify(name).removeprefix("my ") in ("liked songs", "liked", "likes", "saved songs"):
+        return play_liked_songs()
+    if not spotify_ready():
+        return CANT_READ
+    button = None if everywhere else wait_for_page(lambda: library_playlist(name), 8)
+    where = "Rori's playlist"
+    if not button:
+        def find(page):
+            links = {x["name"]: x for x in page if "/playlist/" in x["url"]}
+            found = best_name(links, name)
+            return found and next((x for x in page if x["role"] == "AXButton"
+                                   and x["name"].strip() in ("Play " + found, "Pause " + found)), None)
+        button = search_spotify(name, find)
+        where = "the Spotify playlist"
+    if not button:
+        return f"Couldn't find a playlist called {name}. Nothing new is playing."
+    # "Party🎉" would be read out loud, so keep only words
+    title = "".join(c for c in button["name"].split(" ", 1)[1] if c.isalnum() or c in " '’.&-,!?").strip()
+    if button["name"].startswith("Play"):
+        before = now_playing()[1]
+        if not press("Spotify", button):
+            return "Couldn't press play, so nothing new is playing."
+        wait_until(lambda: now_playing()[0] == "playing" and now_playing()[1] != before, 6)
+    track = settled_track() or now_playing()[1]
+    return f"Spotify is now playing: {track}, from {where} {title}."
+
+
 MUSIC_TOOL = {
     "type": "function",
     "function": {
@@ -647,5 +702,41 @@ PLAY_LIKED_SONGS_TOOL = {
 }
 
 
-# whats_playing, like_current_song and unlike_current_song have no description for the model on purpose.
-# Showing it more tools made it worse at picking the others, so quick.py handles those.
+# whats_playing has no description for the model on purpose: more tools made it worse at picking the others.
+
+
+PLAY_PLAYLIST_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "play_playlist",
+        "description": "Play a playlist by its name, like 'play my gym playlist' or 'play Today's Top Hits'. Looks in Rori's own playlists first.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Only the playlist's name, e.g. gym"},
+                "everywhere": {"type": "boolean", "description": "Only include this, as true, if Rori asks for a public or Spotify playlist, not their own."},
+            },
+            "required": ["name"],
+        },
+    },
+}
+
+
+LIKE_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "like_current_song",
+        "description": "Add the song that's playing right now to Rori's liked songs.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+}
+
+
+UNLIKE_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "unlike_current_song",
+        "description": "Remove the song that's playing right now from Rori's liked songs, like 'remove this song' or 'unlike it'.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+}

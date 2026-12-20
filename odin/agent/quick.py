@@ -31,7 +31,7 @@ NEEDS_MODEL = {"something", "anything", "music", "song", "songs", "playlist", "a
                "game", "games", "video", "youtube", "with", "for", "that", "this", "it"}
 NOT_APPS = {"play", "tell", "skip", "pause", "stop", "what", "whats", "what's", "turn", "put", "then", "a", "an", "it", "that", "this"}
 MY_LIKES = r"(?:my )?(?:likes|(?:liked|saved) (?:songs?|music|tracks?|playlist)|favou?rites)|my (?:liked|saved)"
-LIKED = rf"(?:from|in|on|of|off|out of) (?:{MY_LIKES})"
+LIKED = rf"(?:(?:that'?s|thats|that are|that i have|i have) )?(?:from|in|on|of|off|out of) (?:{MY_LIKES})"
 
 
 COMMON = ["play", "music", "song", "songs", "some", "liked", "likes", "pause", "skip", "stop", "next", "open", "spotify"]
@@ -50,6 +50,8 @@ def quick_command(text):
     said = text.lower().strip().rstrip("?!. ")
     said = " ".join(fix_typo(word) for word in said.split())
     said = re.sub(r"^(?:hey |hi |yo |ok |okay )?(?:odin)?[, ]*", "", said)
+    # "actually remove it", "no can you play some music": the first word changes nothing
+    said = re.sub(r"^(?:(?:actually|wait|nah|no|oh|um|uh|so|okay so|ok so)[, ]+)+", "", said)
     said = re.sub(r"^(?:(?:can|could|will|would) (?:you|u)|(?:you|u) can) (?:please |pls )?", "", said)
     said = re.sub(r"^(?:please|pls) | (?:please|pls|for me)$", "", said).strip()
 
@@ -67,7 +69,8 @@ def quick_command(text):
                     r"|save (?:this|the|the current) (?:song|track)", said):
         return call("like_current_song", {})
     if re.fullmatch(rf"(?:remove|take|delete) {this}(?: out)? (?:from|of) (?:{MY_LIKES})|(?:unlike|unheart|unsave) {this}"
-                    rf"|(?:remove|take) (?:from|out of) (?:{MY_LIKES})", said):
+                    rf"|(?:remove|take) (?:from|out of) (?:{MY_LIKES})|(?:remove|delete) {this}"
+                    rf"|(?:take|get) {this} (?:off|out of) (?:{MY_LIKES})|(?:un-like|dislike) {this}", said):
         return call("unlike_current_song", {})
     if found := re.fullmatch(r"open (?:up )?(.+)", said):
         # "open notes and calculator" is two apps, "open notes and play hello" isn't
@@ -92,6 +95,11 @@ def quick_command(text):
         return call("play_liked_songs", {})
     if found := re.fullmatch(r"play (?:my )?(?:liked|saved) (?:songs?|music|tracks?) (?:by|from) (.+)", play):
         return call("play_artist", {"artist": found[1], "liked_only": True})
+    # "play my gym playlist", "play the playlist gym", "play todays top hits playlist on spotify"
+    if found := re.fullmatch(r"play (?:my |the )?(?:playlist (?:called |named )?(.+?)|(.+?) playlist)( on spotify| from spotify|)", play):
+        name = re.sub(r"^(?:public|spotify'?s?) ", "", found[1] or found[2])
+        everywhere = bool(found[3]) or name != (found[1] or found[2])
+        return call("play_playlist", {"name": name, **({"everywhere": True} if everywhere else {})})
     if play != said and " by " not in play:
         return None
     said = play

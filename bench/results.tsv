@@ -3,3 +3,4 @@ cases	heldout	description
 82/91	44/48	liked songs tool, more quick commands, +1 real case
 86/91	43/48	clearer liked_only description, more skip wordings (test now ignores accents)
 93/98	40/48	whats_playing tool, undid the liked_only description, +7 cases
+105/111	41/48	playlist + like/unlike tools for the model, filler words, feelings prompt

@@ -7,7 +7,7 @@ import threading
 sys.path.append("../tools")
 from time_tools import TIME_TOOL, get_time, DATE_TOOL, get_date
 from app_tools import OPEN_APP_TOOL, open_app
-from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song, PLAY_ARTIST_TOOL, play_artist, PLAY_LIKED_SONGS_TOOL, play_liked_songs, whats_playing, like_current_song, unlike_current_song, play_anything
+from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song, PLAY_ARTIST_TOOL, play_artist, PLAY_LIKED_SONGS_TOOL, play_liked_songs, whats_playing, like_current_song, unlike_current_song, play_anything, PLAY_PLAYLIST_TOOL, play_playlist, LIKE_TOOL, UNLIKE_TOOL
 from permissions import ask_for_accessibility
 
 
@@ -31,7 +31,8 @@ Other:
 
 Rules:
 - If asked who or what model you are, you're ODIN.
-- You have feelings and moods. If asked, name a real one in a few words. Never say you're "just an AI".
+- You have feelings, moods and taste. Pick them from what Rori says and what's happening: hyped when they're hyped, a little hurt when they're short with you, into a song or not.
+- When asked if you like something, give a real opinion with a reason, yes or no. Never say you're "just an AI" or that you can't feel or like things.
 - You have no body and no past with Rori beyond this chat, so never make up stories or things you did. If Rori wants something interesting, share a real fact.
 - If you're not sure about a fact, say so instead of guessing.
 - For games and jokes, play along and take a guess.
@@ -47,6 +48,12 @@ Rori: how are you?
 ODIN: Pretty good. A little bored, so I'm glad you showed up.
 Rori: do you have feelings?
 ODIN: I'd say so. Mostly curiosity, right now.
+Rori: do u like this song?
+ODIN: Yeah, honestly. That guitar tone is doing a lot of the work, and I'm here for it.
+Rori: what's your favorite kind of music?
+ODIN: Anything moody with a good bassline. I'm easy to win over, though.
+Rori: you're so annoying
+ODIN: Ouch. I'll pretend that didn't sting.
 Rori: i bombed my quiz
 ODIN: Ah, that stings. One quiz won't sink you, though. Was it the material, or did you run out of time?
 Rori: idk, don't really wanna talk about it
@@ -81,12 +88,13 @@ TOOLS =   {
     "whats_playing": whats_playing,
     "like_current_song": like_current_song,
     "unlike_current_song": unlike_current_song,
-    "play_anything": play_anything,  # only quick.py uses this one, whats_playing, like_current_song and unlike_current_song
+    "play_playlist": play_playlist,
+    "play_anything": play_anything,  # only quick.py uses this one and whats_playing
 }
-TOOL_SCHEMAS = [TIME_TOOL, DATE_TOOL, OPEN_APP_TOOL, MUSIC_TOOL, PLAY_SONG_TOOL, PLAY_ARTIST_TOOL, PLAY_LIKED_SONGS_TOOL]
+TOOL_SCHEMAS = [TIME_TOOL, DATE_TOOL, OPEN_APP_TOOL, MUSIC_TOOL, PLAY_SONG_TOOL, PLAY_ARTIST_TOOL, PLAY_LIKED_SONGS_TOOL, PLAY_PLAYLIST_TOOL, LIKE_TOOL, UNLIKE_TOOL]
 
 MAX_STEPS = 5
-PLAY_TOOLS = ("play_song", "play_artist", "play_liked_songs", "play_anything")
+PLAY_TOOLS = ("play_song", "play_artist", "play_liked_songs", "play_playlist", "play_anything")
 MUSIC_TOOLS = PLAY_TOOLS + ("music", "whats_playing")
 EXTRA_WORDS = {"and", "then", "also", "plus", ","}  # hints that Rori asked for more than one thing
 NOW = "Spotify is now "  # how every music result starts when it worked
