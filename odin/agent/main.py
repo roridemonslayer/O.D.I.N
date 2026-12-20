@@ -7,7 +7,7 @@ import threading
 sys.path.append("../tools")
 from time_tools import TIME_TOOL, get_time, DATE_TOOL, get_date
 from app_tools import OPEN_APP_TOOL, open_app
-from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song, PLAY_ARTIST_TOOL, play_artist, PLAY_LIKED_SONGS_TOOL, play_liked_songs, whats_playing, like_current_song, unlike_current_song, play_anything, PLAY_PLAYLIST_TOOL, play_playlist, LIKE_TOOL, UNLIKE_TOOL, CREDITS_TOOL, song_credits, is_liked
+from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song, PLAY_ARTIST_TOOL, play_artist, PLAY_LIKED_SONGS_TOOL, play_liked_songs, whats_playing, like_current_song, unlike_current_song, play_anything, PLAY_PLAYLIST_TOOL, play_playlist, LIKE_TOOL, UNLIKE_TOOL, CREDITS_TOOL, song_credits, is_liked, SIMILAR_TOOL, play_similar
 from permissions import ask_for_accessibility
 
 
@@ -90,13 +90,14 @@ TOOLS =   {
     "unlike_current_song": unlike_current_song,
     "play_playlist": play_playlist,
     "song_credits": song_credits,
+    "play_similar": play_similar,
     "is_liked": is_liked,  # quick.py only
     "play_anything": play_anything,  # only quick.py uses this one and whats_playing
 }
-TOOL_SCHEMAS = [TIME_TOOL, DATE_TOOL, OPEN_APP_TOOL, MUSIC_TOOL, PLAY_SONG_TOOL, PLAY_ARTIST_TOOL, PLAY_LIKED_SONGS_TOOL, PLAY_PLAYLIST_TOOL, LIKE_TOOL, UNLIKE_TOOL, CREDITS_TOOL]
+TOOL_SCHEMAS = [TIME_TOOL, DATE_TOOL, OPEN_APP_TOOL, MUSIC_TOOL, PLAY_SONG_TOOL, PLAY_ARTIST_TOOL, PLAY_LIKED_SONGS_TOOL, PLAY_PLAYLIST_TOOL, LIKE_TOOL, UNLIKE_TOOL, CREDITS_TOOL, SIMILAR_TOOL]
 
 MAX_STEPS = 5
-PLAY_TOOLS = ("play_song", "play_artist", "play_liked_songs", "play_playlist", "play_anything")
+PLAY_TOOLS = ("play_song", "play_artist", "play_liked_songs", "play_playlist", "play_similar", "play_anything")
 MUSIC_TOOLS = PLAY_TOOLS + ("music", "whats_playing")
 EXTRA_WORDS = {"and", "then", "also", "plus", ","}  # hints that Rori asked for more than one thing
 NOW = "Spotify is now "  # how every music result starts when it worked
@@ -165,7 +166,8 @@ while True:
         # if music was all Rori asked for and it worked, just say so. Skipping the
         # second trip to the model saves a few seconds, and it can't get it wrong.
         one_request = quick or not EXTRA_WORDS & set(text.lower().replace(",", " , ").split())
-        if one_request and all(name in MUSIC_TOOLS and result.startswith(NOW) for name, result in results):
+        # play_similar still goes to the model, so it can say a bit about the new songs
+        if one_request and all(name in MUSIC_TOOLS and name != "play_similar" and result.startswith(NOW) for name, result in results):
             now = results[-1][1].removeprefix(NOW).replace("Rori's", "your")
             reply = {"role": "assistant", "content": now[0].upper() + now[1:]}
             show(reply["content"])

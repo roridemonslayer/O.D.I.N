@@ -745,6 +745,65 @@ def song_credits():
     words = ". ".join(f"{line[0]}: {', '.join(line[1:])}" for line in lines if len(line) > 1)
     return f"Spotify's credits for {track}. Each name is followed by their roles. {words}."
 
+
+def up_next(count=4):
+    """The next few songs in Spotify's queue, read from the Queue panel on the right."""
+    def songs():
+        items = read_spotify()
+        start = next((i for i, x in enumerate(items) if x["role"] == "AXHeading" and x["name"].startswith("Next from")), None)
+        if start is None:
+            return None
+        found = []
+        for x in items[start:]:
+            if x["role"] == "AXRow" and x["name"]:
+                if len(found) == count:
+                    break
+                found.append([x["name"], ""])
+            elif x["role"] == "AXLink" and "/artist/" in x["url"] and found and not found[-1][1]:
+                found[-1][1] = x["name"]
+        return found or None
+
+    coming = songs()
+    if not coming:
+        # the Queue panel is closed, so open it
+        button = menu_item(["Queue"], "AXCheckBox")
+        coming = button and press("Spotify", button) and wait_for_page(songs, 5)
+    return [f"{title} by {artist}" if artist else title for title, artist in coming or []]
+
+
+@put_back
+def play_similar():
+    """Play Spotify's radio for the song that's playing: songs Spotify picks as similar to it."""
+    state, track = now_playing() if run_applescript('application "Spotify" is running').stdout.strip() == "true" else ("", "")
+    if state not in ("playing", "paused") or not track:
+        return "Nothing is playing, so there's no song to find similar ones for. Ask Rori for a song to start from."
+    if not spotify_ready():
+        return CANT_READ
+    title = track.rsplit(" by ", 1)[0]
+
+    def find(page):
+        # Spotify makes a playlist called "<song> Radio" for every song
+        for row in page:
+            if row["role"] == "AXRow" and simplify(row["name"]) == simplify(title + " Radio"):
+                return next((x for x in everything([row]) if x["role"] == "AXButton"
+                             and x["name"].split(" ")[0] in ("Play", "Pause")), None)
+        return None
+
+    button = search_spotify(title, find)
+    if not button:
+        return f"Couldn't find Spotify's radio for {track}. Nothing new is playing."
+    if button["name"].startswith("Play"):
+        if not press("Spotify", button):
+            return "Couldn't press play, so nothing new is playing."
+        wait_until(lambda: now_playing()[0] == "playing", 6)
+    # the radio starts with the song Rori was already on, so move to the first new one
+    if settled_track() == track:
+        run_applescript('tell application "Spotify" to next track')
+    now = settled_track() or now_playing()[1]
+    coming = [song for song in up_next(5) if song != now][:4]
+    later = f" Coming up after it: {'; '.join(coming)}." if coming else ""
+    return f"Spotify is now playing: {now}, from Spotify's radio of songs like {track}.{later}"
+
 MUSIC_TOOL = {
     "type": "function",
     "function": {
@@ -848,6 +907,16 @@ CREDITS_TOOL = {
     "function": {
         "name": "song_credits",
         "description": "Get who made the song that's playing: producers, writers, performers and label. Use it when Rori asks who produced, wrote or made the song.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+}
+
+
+SIMILAR_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "play_similar",
+        "description": "Play songs similar to the one that's playing, using Spotify's song radio. Use it when Rori asks for recommendations or songs like this one.",
         "parameters": {"type": "object", "properties": {}},
     },
 }

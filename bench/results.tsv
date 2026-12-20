@@ -5,3 +5,4 @@ cases	heldout	description
 93/98	40/48	whats_playing tool, undid the liked_only description, +7 cases
 105/111	41/48	playlist + like/unlike tools for the model, filler words, feelings prompt
 102/111	42/48	rank option on play_artist, song_credits tool, is_liked shortcut
+104/111	42/48	play_similar song radio tool + recommendation shortcuts

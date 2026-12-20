@@ -72,6 +72,12 @@ def quick_command(text):
                     rf"|(?:remove|take) (?:from|out of) (?:{MY_LIKES})|(?:remove|delete) {this}"
                     rf"|(?:take|get) {this} (?:off|out of) (?:{MY_LIKES})|(?:un-like|dislike) {this}", said):
         return call("unlike_current_song", {})
+    # "play something similar", "recommend me songs like this"
+    if re.fullmatch(r"(?:play|put on|recommend(?: me)?|suggest|give me|find(?: me)?|any) (?:something|some songs?|more|stuff|songs?|music|recommendations?|recs)"
+                    r"(?: (?:similar|like (?:this|it|that)(?: one| song)?|similar to (?:this|it|that)(?: one| song)?))", said):
+        return call("play_similar", {})
+    if re.fullmatch(r"(?:give me |got |do you have |play |any )?(?:some |any )?(?:song |music )?(?:recommendations?|recs)(?: for me)?", said):
+        return call("play_similar", {})
     # "is it in my liked songs already", "did i like this song"
     if re.fullmatch(rf"(?:is|r|are) {this} (?:already |even )?(?:in|on|one of) (?:{MY_LIKES})(?: already| yet)?|(?:did|have) i (?:already )?(?:like|liked|save|saved) {this}(?: already| yet)?"
                     rf"|is {this} (?:liked|saved)(?: already| yet)?", said):
