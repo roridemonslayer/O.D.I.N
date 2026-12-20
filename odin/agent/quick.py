@@ -48,6 +48,11 @@ def quick_command(text):
         if all(app and len(app.split()) <= 3 and app.split()[0] not in NOT_APPS for app in apps):
             return calls([("open_app", {"name": app}) for app in apps])
         return None
+    # "shh i'm on a call, cut the music" has a reason first, so only read the last part
+    last = said.split(", ")[-1]
+    if re.fullmatch(r"(?:cut|kill|stop|pause|mute|turn off|shut off) (?:the |this |my )?music(?: (?:off|real quick|for a (?:sec|second|bit|minute|min)|now))?"
+                    r"|turn (?:the |this |my )?music off(?: for a (?:sec|second|bit|minute|min))?", last) and " and " not in said:
+        return call("music", {"action": "pause"})
     if re.search(r"\b(?:and|then|also|plus)\b|,", said):
         return None  # might be two requests, so let the model read it
 
