@@ -578,8 +578,9 @@ def settled_track():
     return wait_until(same_twice, 5)
 
 
-def play_liked(artist):
-    """Play a random song from the ones by this artist that Rori has liked."""
+def open_liked(artist):
+    """Open the list of this artist's songs that Rori has liked.
+    Returns a function that reads its play buttons, or a sentence saying why not."""
     name = artist["name"]
     ending = artist["link"]["url"].split(".com")[-1].split("?")[0] + "/saved"
 
@@ -600,18 +601,54 @@ def play_liked(artist):
 
     liked = wait_for_page(artist_page, 12)
     if not liked:
-        return f"Couldn't read {name}'s page, so nothing new is playing."
+        return f"Couldn't read {name}'s page."
     if liked == "none":
-        return f"Rori has no liked songs by {name}. Nothing new is playing. Offer to play one of their popular songs instead."
+        return f"Rori has no liked songs by {name}."
 
     # 2. click through to the list of liked songs
     press("Spotify", liked)
 
     def liked_page():
         items = read_part("page")
-        if not any(x["name"] == "Liked Songs by " + name for x in items):
+        # the list used to be called "Liked Songs by Frank Ocean", now it's a table named just "Frank Ocean"
+        tables = [x for x in items if x["role"] == "AXTable" and x["name"] in (name, "Liked Songs by " + name)]
+        if not tables:
             return None
-        return [row["button"] for row in read_rows(items) if row["button"] and " by " in row["button"]["name"]]
+        return [row["button"] for row in read_rows(list(everything(tables))) if row["button"] and " by " in row["button"]["name"]]
+
+    return liked_page
+
+
+@put_back
+def liked_songs_by(artist):
+    """List the songs by an artist that Rori has liked, without playing anything."""
+    if not spotify_ready():
+        return CANT_READ
+
+    def find(page):
+        return next(filter(None, (artist_in(row, artist) for row in read_rows(page))), None)
+
+    found = search_spotify(artist, find)
+    if not found:
+        return f"Couldn't find an artist called {artist} on Spotify."
+    liked_page = open_liked(found)
+    if isinstance(liked_page, str):
+        return liked_page
+    buttons = wait_for_page(liked_page, 10) or []
+    titles = list(dict.fromkeys(b["name"].split(" ", 1)[1].rsplit(" by ", 1)[0] for b in buttons))
+    if not titles:
+        return f"Couldn't read Rori's liked songs by {found['name']}."
+    return f"Rori has {len(titles)} liked songs by {found['name']}: {'; '.join(titles)}."
+
+
+def play_liked(artist):
+    """Play a random song from the ones by this artist that Rori has liked."""
+    name = artist["name"]
+    liked_page = open_liked(artist)
+    if isinstance(liked_page, str):
+        if liked_page.startswith("Rori has no"):
+            return liked_page + " Nothing new is playing. Offer to play one of their popular songs instead."
+        return liked_page.rstrip(".") + ", so nothing new is playing."
 
     # 3. press play on a random one. Spotify keeps going through the same list after it
     for attempt in range(3):  # the page can shift while loading, so look again if a press misses
@@ -927,5 +964,19 @@ SIMILAR_TOOL = {
         "name": "play_similar",
         "description": "Play songs similar to the one that's playing, using Spotify's song radio. Use it when Rori asks for recommendations or songs like this one.",
         "parameters": {"type": "object", "properties": {}},
+    },
+}
+
+
+LIKED_BY_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "liked_songs_by",
+        "description": "List which songs by an artist are in Rori's liked songs, without playing anything. Use it for questions like 'what songs by Labi Siffre do I have liked?'",
+        "parameters": {
+            "type": "object",
+            "properties": {"artist": {"type": "string", "description": "The artist's name, e.g. Labi Siffre"}},
+            "required": ["artist"],
+        },
     },
 }
