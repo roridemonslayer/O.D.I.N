@@ -6,13 +6,60 @@ An AI assistant that talks to you first.
 
 Every assistant I've used waits for me to say something. I wanted one that notices things on its own, like a meeting I'm about to be late for or an email I said I'd answer, and tells me at a moment that actually makes sense. Not while I'm on a call, and not in the middle of something I'm focused on.
 
-I'm building it from scratch (no LangChain, no agent frameworks) because I want to understand every piece of it. I'm keeping a research guide with the papers and articles behind each part, and I'll make it public once the first phase is done.
+I'm building it from scratch (no LangChain, no agent frameworks, no Python packages at all) because I want to understand every piece of it.
 
-**Status:** in development, not ready to try yet. Setup instructions will come with the first working version.
+**Status:** in development. Right now you type to it, and it can chat, control Spotify in the background and open apps. The part where it talks first is what I'm building toward, and it isn't here yet.
 
-## The idea
+## What works today
 
-ODIN watches whatever you give it access to: your calendar, email, messages, your screen, even a video you're watching. When something comes up, it asks two questions before saying anything:
+| You type | ODIN does |
+|---|---|
+| `play passionfruit by drake` | finds that song on Spotify and plays it |
+| `play some deftones` | plays a random song by them |
+| `play some deftones from my liked songs` | same, but only songs you've liked |
+| `skip`, `pause`, `resume` | controls the music |
+| `open calculator and notes` | opens both |
+| `what time is it` | checks the clock instead of guessing |
+| anything else | talks to you |
+
+Spotify stays in the background the whole time, so you can keep working in another app. It doesn't need a Spotify API key.
+
+## Try it
+
+You need a Mac, Python 3.9 or newer, [Ollama](https://ollama.com), and the Spotify desktop app (signed in) if you want music. I've only tested it on my own M2 MacBook with 8 GB of RAM and Spotify Premium, so if something breaks on yours, please open an issue.
+
+```bash
+ollama pull qwen3:4b-instruct
+git clone https://github.com/roridemonslayer/O.D.I.N.git
+cd O.D.I.N/odin/agent
+python3 main.py
+```
+
+Ollama has to be running. If it isn't, run `ollama serve` in another terminal tab.
+
+The first time, your Mac will ask for Accessibility access. ODIN uses it to read and press buttons in Spotify. Without it, playing a song by name won't work. Type `bye` to quit.
+
+ODIN calls you Rori, because that's me. You can change the name in `SYSTEM_PROMPT` in `odin/agent/main.py`.
+
+## How it works today
+
+```
+you type ─▶ clear command? ── yes ─▶ run the tool ─▶ check it worked ─▶ tell you
+                  │                       ▲
+                  └─ no ─▶ local model ───┘
+                           (picks a tool, or just replies)
+```
+
+- **Clear commands skip the model.** "Skip" goes straight to code, so it's quick. Anything less obvious goes to the model.
+- **The model picks, the code does.** The model only says which tool it wants. Python runs it.
+- **It uses Spotify through macOS Accessibility**, the feature made for screen readers. It gives ODIN a list of what's in the window, like "button: Play", even when the window is hidden.
+- **It checks before it answers.** After pressing play, it asks Spotify what's actually playing.
+
+One downside: if Spotify changes its layout or button names, playing songs by name could break until I update it.
+
+## Where it's going
+
+The plan is for ODIN to watch whatever you give it access to: your calendar, email, messages, your screen, even a video you're watching. When something comes up, it'll ask two questions before saying anything:
 
 1. Is this worth saying?
 2. Is now a good time?
@@ -25,7 +72,7 @@ Things I want it to be able to do:
 - stay quiet when I'm on a call or focused, and catch me after
 - learn from "not now" so it bugs me less about stuff I don't care about
 - push back a little ("you have three meetings back to back and no lunch, want me to move one?")
-- play music on Spotify, open tabs, hang up calls
+- open tabs, hang up calls
 - look at my screen or a video I'm watching and answer questions about it
 - wake up when I say "Odin", using a wake word model I train on my own voice
 
@@ -45,7 +92,7 @@ Goals I'm holding myself to:
 | Time from when I stop talking to when it answers | < 1 s |
 | Wake word false triggers | < 1 per hour |
 
-## How it works (planned)
+## How talking first will work (planned)
 
 ```
  watchers ─▶ events ─▶ scorer ─▶ interruptibility check ─▶ speak now / wait for a break
@@ -63,11 +110,13 @@ The scorer starts simple:
 worth_saying = urgency × relevance × (1 − annoyance)
 ```
 
-Right now only the agent part exists (`odin/agent/`): it talks to the model and remembers the conversation. Tools come next, then memory, then the proactive part.
+Memory comes before this, then the proactive part.
 
 ## Model
 
-ODIN runs on [Qwen3 4B Instruct](https://ollama.com/library/qwen3) through [Ollama](https://ollama.com). It's free and runs entirely on my laptop, which matters since ODIN will be reading my calendar and messages. I picked it because it fits on an 8 GB Mac, it's fast, and it's one of the better small models at tool calling. If you have more RAM you can swap in something bigger by changing `MODEL` in `odin/agent/llm.py`.
+ODIN runs on [Qwen3 4B Instruct](https://ollama.com/library/qwen3) through [Ollama](https://ollama.com). It's free and runs entirely on my laptop, which matters since ODIN will be reading my calendar and messages.
+
+I tried the smaller 1.7B version to make it faster. Over 24 tries (12 messages, twice each), 4B did the right thing 20 times and 1.7B only 9, so I kept 4B even though it's slower. If you have more RAM you can swap in something bigger by changing `MODEL` in `odin/agent/llm.py`.
 
 ## Follow along
 
