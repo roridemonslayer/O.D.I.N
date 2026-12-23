@@ -29,7 +29,8 @@ PHRASES = {phrase: EXACT[name] for name, phrases in SAME_AS.items() for phrase i
 # words that mean "any song", not a real title
 ANY_SONG = r"(?:some |a |any )?(?:songs?|music|something|anything|stuff|tracks?)"
 NEEDS_MODEL = {"something", "anything", "music", "song", "songs", "playlist", "album", "my", "liked", "from", "like",
-               "game", "games", "video", "youtube", "with", "for", "that", "this", "it"}
+               "game", "games", "video", "youtube", "with", "for", "that", "this", "it",
+               "popular", "similar", "another", "else", "same", "them", "him"}  # follow-ups about what's already playing
 NOT_APPS = {"play", "tell", "skip", "pause", "stop", "what", "whats", "what's", "turn", "put", "then", "a", "an", "it", "that", "this"}
 MY_LIKES = r"(?:my )?(?:likes|(?:liked|saved) (?:songs?|music|tracks?|playlist)|favou?rites)|my (?:liked|saved)"
 LIKED = rf"(?:(?:that'?s|thats|that are|that i have|i have) )?(?:from|in|on|of|off|out of) (?:{MY_LIKES})"
@@ -70,19 +71,29 @@ def fix_command_word(word):
 
 def quick_command(text):
     """A tool call if the message is a clear command, even with typos. Otherwise None."""
+    words = text.lower().split()
+    fixed = read_command(" ".join(fix_command_word(word.rstrip("?!.,")) for word in words))
     found = read_command(text)
     if found:
+        # "play somethign similar" looks like a song called "somethign similar" until the typo is fixed
+        guessed = found["tool_calls"][0]["function"]["name"] == "play_anything"
+        still_a_name = fixed and fixed["tool_calls"][0]["function"]["name"] == "play_anything"
+        if guessed and not still_a_name:
+            return None if has_name(fixed) else fixed
         return found
-    words = text.lower().split()
     # only the first word is safe to fix when a name might follow, like "paly deftones"
     if words and fix_command_word(words[0]) != words[0]:
         found = read_command(" ".join([fix_command_word(words[0])] + words[1:]))
         if found:
             return found
-    found = read_command(" ".join(fix_command_word(word.rstrip("?!.,")) for word in words))
     # a name in here may have been "fixed" into something else, so let the model read those
-    names = found and any(set(c["function"]["arguments"]) - {"action"} for c in found["tool_calls"])
-    return None if names else found
+    return None if has_name(fixed) else fixed
+
+
+def has_name(found):
+    """True if a command has a song, artist, playlist or app name in it. "them" isn't one."""
+    return bool(found) and any(key in ("name", "title", "artist") and value != "them"
+                               for c in found["tool_calls"] for key, value in c["function"]["arguments"].items())
 
 
 def read_command(text):
@@ -97,6 +108,10 @@ def read_command(text):
 
     if said in PHRASES:
         return call(*PHRASES[said])
+    # "play something similar to what you just played", "play another one like that"
+    if re.fullmatch(r"(?:play|put on|give me|find(?: me)?|recommend(?: me)?|suggest) (?:me )?(?:something|some|songs?|music|stuff|more|another|one|a|an|(?:some|more|another|a) (?:songs?|music|stuff|one|track))(?: else)?"
+                    r" (?:that'?s |thats )?(?:similar to|like) (?:what(?:'?s| is| was|ever)?(?: (?:u|you|i|we|it|is|was|are|were|r|just|currently|now))* (?:play|played|playing|heard|on)|(?:this|that|the) (?:last |current )?(?:one|song|track)|this|that|it)(?: (?:rn|now|right now|just now|before))?", said):
+        return call("play_similar", {})
     if re.fullmatch(r"(?:no |wait )?(?:what|who)(?:'?s)?(?: (?:song|music|track))?(?:'?s| is| r| are)?(?: (?:u|you|this|it|spotify))?(?: currently| now)? playing"
                     r"(?: (?:rn|nr|now|right now|currently|on spotify))*|what(?:'?s| is) (?:this|the) song|what song is (?:this|it|on)(?: rn| right now)?|who(?:'?s| is)? (?:sings|singing) (?:this|it)(?: song)?|who(?:'?s| is) this (?:song )?by", said):
         return call("whats_playing", {})
@@ -140,6 +155,7 @@ def read_command(text):
 
     # "put on" and "throw on" mean play, but "put on a timer" doesn't, so they need more than a name
     play = re.sub(r"^(?:put|throw) on ", "play ", said)
+    play = re.sub(r"^(?:now |what about |how about |ok now )(?:play )?(?=.*\b(?:popular|biggest|top|another|by (?:them|him|her))\b)", "play ", play)
     play = re.sub(r"^play (?:the|that) (?:song|track) ", "play ", play)
     whole_list = re.sub(r"^(?:shuffle|start|(?:i )?(?:wanna|want to) (?:hear|listen to)) ", "play ", play)
     if re.fullmatch(rf"play (?:(?:{ANY_SONG}|a random (?:song|one)|one) (?:from|in|on|of|off|out of) )?(?:{MY_LIKES})", whole_list) \
@@ -161,6 +177,18 @@ def read_command(text):
         artist, nth = (found[1], found[2]) if found[1] not in ranks else (found[2], found[1])
         if "most" in play or "biggest" in play or nth == "top":
             return call("play_artist", {"artist": artist, "rank": ranks[nth]})
+    # "play the most popular song by sza", "play sza's most popular song"
+    their = r"(?:them|him|her|this artist|that artist|the same artist|this person)"
+    best = r"(?:most popular|biggest|most played|top)(?: (?:song|track|hit|one))?"
+    if found := re.fullmatch(rf"play (?:the |their )?{best} (?:by|from|of) (.+)", play) or re.fullmatch(rf"play (.+?)(?:'s|s') {best}", play):
+        return call("play_artist", {"artist": "them" if re.fullmatch(their, found[1]) else found[1], "rank": 1})
+    # follow-ups with no name, like "play the most popular", are about the artist that's playing
+    if found := re.fullmatch(rf"play (?:the |their |his |her )?(?:({number}) )?(?:most popular|biggest|most played|top)(?: (?:song|track|hit|one))?(?: (?:by|from|of) {their})?", play):
+        return call("play_artist", {"artist": "them", "rank": ranks[found[1] or "first"]})
+    if re.fullmatch(rf"play (?:(?:more|another|another one|(?:another|a different|some more|more) (?:songs?|track|music)|something else|something|{ANY_SONG}) (?:by|from|of) {their}|more {their})", play):
+        return call("play_artist", {"artist": "them"})
+    if re.fullmatch(r"play (?:another|a different)(?: (?:one|song|track))?|play something else", play):
+        return call("music", {"action": "skip"})
     if play != said and " by " not in play:
         return None
     said = play
@@ -170,6 +198,8 @@ def read_command(text):
             return call("play_artist", {"artist": found[1], "liked_only": True})
         return None
     if found := re.fullmatch(rf"play {ANY_SONG} by (.+)", said):
+        return call("play_artist", {"artist": found[1]})
+    if found := re.fullmatch(r"play (?:something else|another one|another song|more) by (.+)", said):
         return call("play_artist", {"artist": found[1]})
     if found := re.fullmatch(r"play (.+) by (.+)", said):
         return call("play_song", {"title": found[1], "artist": found[2]})

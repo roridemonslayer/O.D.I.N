@@ -30,6 +30,13 @@ def now_playing():
     return state, track
 
 
+def playing_artist():
+    """Only the artist of the current song, or "" if there isn't one."""
+    if run_applescript('application "Spotify" is running').stdout.strip() != "true":
+        return ""
+    return run_applescript('tell application "Spotify" to return artist of current track').stdout.strip()
+
+
 def music(action):
     if action not in ACTIONS:
         return f"Can't do '{action}'. Choose from: {', '.join(ACTIONS)}."
@@ -460,6 +467,11 @@ def play_liked_songs():
 
 @put_back
 def play_artist(artist, liked_only=False, rank=None):
+    # "play their most popular song" means whoever is playing now
+    if simplify(artist) in ("them", "they", "their", "him", "his", "her", "this artist", "that artist", "same artist", "the same artist", "current artist"):
+        artist = playing_artist()
+        if not artist:
+            return "Nothing is playing, so it's not clear which artist Rori means. Ask who."
     # the model sometimes thinks "some music" or "liked songs" is an artist
     if simplify(artist) in ("", "music", "some music", "any music", "songs", "some songs", "something", "anything", "muisc"):
         return music("play")

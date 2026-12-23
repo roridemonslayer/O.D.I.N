@@ -16,6 +16,8 @@ whats playing rn | whats_playing
 what song is this | whats_playing
 who sings this | whats_playing
 who made this song | song_credits
+play somethign similar to what u just played | play_similar
+play the most popular | play_artist artist=them rank=1
 who made trhis song | song_credits
 what's the name of this song | whats_playing
 # liking the current song
