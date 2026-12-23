@@ -1,4 +1,5 @@
 import re
+from difflib import SequenceMatcher
 
 # Clear commands don't need the model to figure them out. This file spots them
 # and answers in the same shape the model would, so main.py treats both the same.
@@ -45,8 +46,47 @@ def fix_typo(word):
     return word
 
 
+# words that commands are made of. Names of songs and artists are never changed to these
+COMMAND_WORDS = ("play", "playing", "skip", "pause", "stop", "resume", "next", "previous", "music", "song", "songs", "track", "this", "that",
+                 "what", "what's", "made", "wrote", "produced", "sings", "remove", "delete", "take", "unlike", "dislike", "like", "liked", "likes",
+                 "save", "saved", "from", "open", "time", "date", "today", "similar", "something", "recommend", "current", "already")
+
+
+def fix_command_word(word):
+    """"trhis" -> "this", "remvoe" -> "remove". Leaves real endings alone, so "removed" doesn't turn into "remove"."""
+    if len(word) < 3 or word in COMMAND_WORDS:
+        return word
+
+    def alike(right):
+        if word[0] == right[0] and sorted(word) == sorted(right):
+            return 1
+        return SequenceMatcher(None, word, right).ratio()
+
+    best = max(COMMAND_WORDS, key=alike)
+    if alike(best) < 0.8 or word in (best + "s", best + "d", best + "ed", best + "r", best + "er", best + "ing"):
+        return word
+    return best
+
+
 def quick_command(text):
-    """A tool call if the message is a clear command, otherwise None."""
+    """A tool call if the message is a clear command, even with typos. Otherwise None."""
+    found = read_command(text)
+    if found:
+        return found
+    words = text.lower().split()
+    # only the first word is safe to fix when a name might follow, like "paly deftones"
+    if words and fix_command_word(words[0]) != words[0]:
+        found = read_command(" ".join([fix_command_word(words[0])] + words[1:]))
+        if found:
+            return found
+    found = read_command(" ".join(fix_command_word(word.rstrip("?!.,")) for word in words))
+    # a name in here may have been "fixed" into something else, so let the model read those
+    names = found and any(set(c["function"]["arguments"]) - {"action"} for c in found["tool_calls"])
+    return None if names else found
+
+
+def read_command(text):
+    """A tool call if the message is exactly a command ODIN knows, otherwise None."""
     said = text.lower().strip().rstrip("?!. ")
     said = " ".join(fix_typo(word) for word in said.split())
     said = re.sub(r"^(?:hey |hi |yo |ok |okay )?(?:odin)?[, ]*", "", said)
@@ -58,11 +98,13 @@ def quick_command(text):
     if said in PHRASES:
         return call(*PHRASES[said])
     if re.fullmatch(r"(?:no |wait )?(?:what|who)(?:'?s)?(?: (?:song|music|track))?(?:'?s| is| r| are)?(?: (?:u|you|this|it|spotify))?(?: currently| now)? playing"
-                    r"(?: (?:rn|nr|now|right now|currently|on spotify))*|what(?:'?s| is) (?:this|the) song|what song is (?:this|it|on)(?: rn| right now)?|who(?:'?s| is)? (?:sings|singing|made) (?:this|it)(?: song)?|who(?:'?s| is) this (?:song )?by", said):
+                    r"(?: (?:rn|nr|now|right now|currently|on spotify))*|what(?:'?s| is) (?:this|the) song|what song is (?:this|it|on)(?: rn| right now)?|who(?:'?s| is)? (?:sings|singing) (?:this|it)(?: song)?|who(?:'?s| is) this (?:song )?by", said):
         return call("whats_playing", {})
     # "no what r u playing rn whats playing rn": the end of the message is clear enough
     if re.search(r"\b(?:what(?:'?s| is)|what (?:r|are) (?:u|you)) playing(?: rn| now| right now)?$|^what(?:'?s| is) the name of this song$", said):
         return call("whats_playing", {})
+    if re.fullmatch(r"who (?:made|wrote|produced) (?:this|it|that)(?: (?:song|track|one))?", said):
+        return call("song_credits", {})
     # "like this song" is a command, but "i like this song" is just talking
     this = r"(?:this|it|that|this one|(?:this|that|the|the current) (?:song|track))"
     if re.fullmatch(rf"(?:add|save|put) {this} (?:to|in|into|on) (?:{MY_LIKES})|(?:like|heart) (?:this|this one|(?:this|the|the current) (?:song|track))"

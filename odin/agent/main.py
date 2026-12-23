@@ -7,7 +7,7 @@ import threading
 sys.path.append("../tools")
 from time_tools import TIME_TOOL, get_time, DATE_TOOL, get_date
 from app_tools import OPEN_APP_TOOL, open_app
-from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song, PLAY_ARTIST_TOOL, play_artist, PLAY_LIKED_SONGS_TOOL, play_liked_songs, whats_playing, like_current_song, unlike_current_song, play_anything, PLAY_PLAYLIST_TOOL, play_playlist, LIKE_TOOL, UNLIKE_TOOL, CREDITS_TOOL, song_credits, is_liked, SIMILAR_TOOL, play_similar, LIKED_BY_TOOL, liked_songs_by
+from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song, PLAY_ARTIST_TOOL, play_artist, PLAY_LIKED_SONGS_TOOL, play_liked_songs, whats_playing, like_current_song, unlike_current_song, play_anything, PLAY_PLAYLIST_TOOL, play_playlist, LIKE_TOOL, UNLIKE_TOOL, CREDITS_TOOL, song_credits, is_liked, SIMILAR_TOOL, play_similar, LIKED_BY_TOOL, liked_songs_by, wake_spotify, FULL_CREDITS
 from permissions import ask_for_accessibility
 
 
@@ -122,6 +122,7 @@ if not ask_for_accessibility():
 
 # load the model in the background, so Rori can start typing right away
 threading.Thread(target=warm_up, args=(list(messages), TOOL_SCHEMAS), daemon=True).start()
+threading.Thread(target=wake_spotify, daemon=True).start()
 
 speaking = False
 
@@ -185,6 +186,10 @@ while True:
 
         if one_request and [name for name, _ in results] in (["like_current_song"], ["unlike_current_song"], ["is_liked"]):
             reply = {"role": "assistant", "content": results[0][1].replace("Rori's", "your")}
+            show(reply["content"])
+            break
+        if quick and results[0][0] == "song_credits":  # just who wrote and produced it
+            reply = {"role": "assistant", "content": results[0][1].split(FULL_CREDITS)[0]}
             show(reply["content"])
             break
         if quick and results[0][0] == "get_date":  # "Saturday, December 19, 2026"

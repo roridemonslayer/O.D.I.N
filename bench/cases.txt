@@ -15,6 +15,8 @@ play some muisc | music action=play
 whats playing rn | whats_playing
 what song is this | whats_playing
 who sings this | whats_playing
+who made this song | song_credits
+who made trhis song | song_credits
 what's the name of this song | whats_playing
 # liking the current song
 add this to my liked songs | like_current_song

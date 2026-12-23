@@ -283,7 +283,9 @@ def pick_song(songs, title, artist):
         name = simplify(song["title"])
         if any(simplify(w) in name and simplify(w) not in wanted for w in REMAKES):
             return False
-        if by and not any(by in simplify(a) or simplify(a) in by for a in song["artists"] if simplify(a)):
+        # typos are fine here too, so "beabadobee" still finds "beabadoobee"
+        if by and not any(by in a or a in by or SequenceMatcher(None, by, a).ratio() > 0.8
+                          for a in map(simplify, song["artists"]) if a):
             return False
         # close enough counts too, so a typo like "hoottie" still finds "hootie"
         return wanted in name or SequenceMatcher(None, wanted, name).ratio() > 0.8
@@ -735,6 +737,38 @@ def is_liked():
     return f"No, {track} isn't in Rori's liked songs yet."
 
 
+def wake_spotify():
+    """If Spotify is already open, get it sharing its labels early, because the first time can be slow."""
+    if run_applescript('application "Spotify" is running').stdout.strip() == "true":
+        show_labels()
+
+
+FULL_CREDITS = " Full credits, where each name is followed by their roles: "
+
+
+def people_with(roles, texts):
+    """The names that have any of these roles, from a list like ["Nick", "Mixing Engineer", "Producer", "Ted", "Engineer"]."""
+    names, name = [], None
+    for text in texts:
+        if text.split()[-1] not in ("Writer", "Composer", "Lyricist", "Producer", "Engineer", "Arranger", "Programmer", "Editor", "Mixer"):
+            name = text  # not a role, so it's the next person
+        elif text in roles and name and name not in names:
+            names.append(name)
+    return names
+
+
+def in_words(names):
+    return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+
+
+def who_made_it(track, sections):
+    """One plain sentence about the writers and producers, so the model can't mix them up."""
+    writers = people_with(("Writer", "Lyricist", "Composer"), sections.get("Composition & Lyrics", []))
+    producers = people_with(("Producer",), sections.get("Production & Engineering", []))
+    parts = [f"{did} by {in_words(names)}" for did, names in (("written", writers), ("produced", producers)) if names]
+    return f"{track} was {', and '.join(parts)}." if parts else f"Spotify doesn't list a writer or producer for {track}."
+
+
 CREDIT_SECTIONS = ("Artist", "Composition & Lyrics", "Production & Engineering", "Performers", "Sources")
 
 
@@ -785,7 +819,8 @@ def song_credits():
         elif current:
             current.append(text)
     words = ". ".join(f"{line[0]}: {', '.join(line[1:])}" for line in lines if len(line) > 1)
-    return f"Spotify's credits for {track}. Each name is followed by their roles. {words}."
+    summary = who_made_it(track, {line[0]: line[1:] for line in lines})
+    return f"{summary}{FULL_CREDITS}{words}."
 
 
 def up_next(count=4):
