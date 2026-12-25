@@ -182,6 +182,10 @@ def read_command(text):
     best = r"(?:most popular|biggest|most played|top)(?: (?:song|track|hit|one))?"
     if found := re.fullmatch(rf"play (?:the |their )?{best} (?:by|from|of) (.+)", play) or re.fullmatch(rf"play (.+?)(?:'s|s') {best}", play):
         return call("play_artist", {"artist": "them" if re.fullmatch(their, found[1]) else found[1], "rank": 1})
+    # "play the most popular selena gomez song", or "the most selena gomez song" with the word left out
+    if found := re.fullmatch(r"play (?:the )?(?:most popular|most played|biggest) (.+?) (?:song|track|hit)", play) \
+            or re.fullmatch(r"play the most (?!recent|new|streamed|underrated|popular|played)(\S+ .+?) (?:song|track|hit)", play):
+        return call("play_artist", {"artist": found[1], "rank": 1})
     # follow-ups with no name, like "play the most popular", are about the artist that's playing
     if found := re.fullmatch(rf"play (?:the |their |his |her )?(?:({number}) )?(?:most popular|biggest|most played|top)(?: (?:song|track|hit|one))?(?: (?:by|from|of) {their})?", play):
         return call("play_artist", {"artist": "them", "rank": ranks[found[1] or "first"]})

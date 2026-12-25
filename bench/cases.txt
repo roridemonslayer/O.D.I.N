@@ -18,6 +18,7 @@ who sings this | whats_playing
 who made this song | song_credits
 play somethign similar to what u just played | play_similar
 play the most popular | play_artist artist=them rank=1
+play the most popular selena gomez song | play_artist artist=selena gomez rank=1
 who made trhis song | song_credits
 what's the name of this song | whats_playing
 # liking the current song

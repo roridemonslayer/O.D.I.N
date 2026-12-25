@@ -1,6 +1,7 @@
 #here we are goign to do our looping
 from llm import chat, warm_up
 from quick import quick_command
+from honest import honest_chat
 from keyboard import ask
 import sys 
 import threading
@@ -144,7 +145,7 @@ while True:
     messages.append({"role": "user", "content": text})
     # clear commands skip the model; everything else goes to it
     quick = quick_command(text)
-    reply = quick or chat(messages, tools=TOOL_SCHEMAS, show=show)
+    reply = quick or honest_chat(messages, TOOL_SCHEMAS, show)
 
     # keep going while ODIN asks for tools, up to MAX_STEPS so it can't loop forever
     steps = 0
