@@ -18,6 +18,10 @@ I'm building it from scratch (no LangChain, no agent frameworks, no Python packa
 | `play some deftones` | plays a random song by them |
 | `play some deftones from my liked songs` | same, but only songs you've liked |
 | `skip`, `pause`, `resume` | controls the music |
+| `make a playlist called gym and add this song to it` | makes a private playlist and adds what's playing |
+| `remove this song from the gym playlist` | takes it out |
+| `delete the gym playlist` | deletes it right away, but only if you get the name exactly right |
+| `tell me about this song` | says the album and who wrote and produced it |
 | `open calculator and notes` | opens both |
 | `what time is it` | checks the clock instead of guessing |
 | anything else | talks to you |

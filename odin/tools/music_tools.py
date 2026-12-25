@@ -1,10 +1,11 @@
 import random
+import re
 import subprocess  # lets Python run terminal commands
 import time
 from difflib import SequenceMatcher  # scores how alike two pieces of text are
 from functools import wraps
 
-from screen import everything, press, read_app, select, type_into
+from screen import allowed, everything, press, read_app, select, type_into
 
 # what the model can ask for -> what Spotify calls it
 ACTIONS = {
@@ -150,6 +151,9 @@ def read_part(name):
 
 def spotify_ready():
     """Make sure Spotify is open and readable, without bringing it to the front."""
+    if not allowed():  # waiting won't help, and it isn't Spotify's fault
+        raise PermissionError("macOS isn't letting ODIN read Spotify. Turn on the app ODIN is running in, under "
+                              "System Settings, Privacy and Security, Accessibility. Then restart ODIN.")
     if any(item["role"] == "AXLink" for item in read_part("page")):
         return True
     was_in = app_in_front()
@@ -651,7 +655,7 @@ def liked_songs_by(artist):
     buttons = wait_for_page(liked_page, 10) or []
     titles = list(dict.fromkeys(b["name"].split(" ", 1)[1].rsplit(" by ", 1)[0] for b in buttons))
     if not titles:
-        return f"Couldn't read Rori's liked songs by {found['name']}."
+        return f"Spotify didn't show Rori's liked songs by {found['name']} in time. There may still be some, so don't say there aren't any."
     return f"Rori has {len(titles)} liked songs by {found['name']}: {'; '.join(titles)}."
 
 
@@ -749,6 +753,394 @@ def is_liked():
     return f"No, {track} isn't in Rori's liked songs yet."
 
 
+def current_song_id():
+    return run_applescript('tell application "Spotify" to return id of current track').stdout.strip().split(":")[-1]
+
+
+def match_playlist(names, wanted):
+    """The playlist Rori means, or None. Stricter than best_name, because a wrong match puts a song in the wrong place."""
+    want = simplify(wanted)
+    plain = {simplify(name): name for name in reversed(names) if simplify(name)}
+    if want in plain:
+        return plain[want]
+    # "gym" finds "Gym days", but "rap" doesn't find "Therapy"
+    whole_words = [name for key, name in plain.items() if f" {want} " in f" {key} "]
+    if len(whole_words) == 1:
+        return whole_words[0]
+    # typos: "gmy" finds "gym". Numbers have to match, so "mix 2" never becomes "mix 1"
+    def digits(text):
+        return [c for c in text if c.isdigit()]
+    def alike(key):
+        return 1 if sorted(key) == sorted(want) else SequenceMatcher(None, want, key).ratio()
+    close = [key for key in plain if digits(key) == digits(want) and alike(key) > 0.8]
+    return plain[max(close, key=alike)] if close else None
+
+
+def spoken(name):
+    """A playlist's name without emojis, because ODIN's replies will be read out loud."""
+    return "".join(c for c in name if c.isalnum() or c in " '\u2019.&-,!?#/").strip() or "that playlist"
+
+
+def new_playlist(name):
+    """Make an empty private playlist with this name. Returns None if it worked, or a sentence saying what went wrong."""
+    def page_title():
+        page = next((x["name"] for x in read_part("page") if is_part(x, "page")), "")
+        return page.rsplit(" - playlist by ", 1)[0] if " - playlist by " in page else ""
+
+    before = page_title()
+    create = menu_item(["Create"], "AXButton")
+    choice = create and press("Spotify", create) and wait_for_page(lambda: menu_item(["Playlist"], "AXMenuItem"), 5)
+    if not choice or not press("Spotify", choice):
+        return "Couldn't open Spotify's Create menu, so no playlist was made."
+
+    # Spotify makes it right away as "My Playlist #25" and opens it, so it has to be renamed after
+    def made():
+        title = page_title()
+        return title if title != before and title.startswith("My Playlist #") else None
+
+    made_as = wait_for_page(made, 8)
+    if not made_as:
+        return "Pressed create, but can't tell if Spotify made the playlist. Check Spotify."
+    edit = wait_for_page(lambda: next((x for x in read_part("page") if x["role"] == "AXButton"
+                                       and x["name"].startswith(made_as) and x["name"].endswith("Edit details")), None), 5)
+    box = edit and press("Spotify", edit) and wait_until(lambda: menu_item(["Name"], "AXTextField"), 5)
+    # new playlists start public, and Rori wants them private
+    private = box and menu_item(["Make private"], "AXButton")
+    if private and press("Spotify", private):
+        wait_until(lambda: menu_item(["Make public"], "AXButton"), 3)
+        box = menu_item(["Name"], "AXTextField")
+    if box and type_into("Spotify", box, name[:100]):  # typing ends with Return, which saves it
+        if wait_for_page(lambda: page_title() == name[:100].strip(), 6):
+            if wait_for_page(lambda: any(x["name"] == "Private Playlist" for x in read_part("page")), 4):
+                return None
+            return f"Made a new playlist called {name}, but it might still be public. Check Spotify."
+    close = menu_item(["Close"], "AXButton") if menu_item(["Edit details"], "AXHeading") else None
+    if close:
+        press("Spotify", close)
+    return f"Made a new playlist but couldn't name it, so it's called {made_as}."
+
+
+@put_back
+def make_playlist(name):
+    """Make an empty playlist, so Rori can add songs to it later."""
+    global last_playlist
+    name = name.strip()
+    if no_name(name):
+        return "No playlist was made, because it needs a name. Ask what to call it."
+    if not spotify_ready():
+        return "Couldn't read Spotify, so no playlist was made."
+    # the sidebar only shows some playlists, so check the full list too. That one needs a song to open
+    names = [re.split(r" (?:Mixed p|P)laylist \u2022 ", x["name"])[0] for x in read_part("Your Library") if "laylist \u2022 " in x["name"]]
+    track = now_playing()[1]
+    if track and simplify(name) not in map(simplify, names):
+        playlists, close = playlist_menu(current_song_id(), track)
+        names += [x["name"] for x in playlists or []]
+        close()
+    if simplify(name) in map(simplify, names):
+        return f"Rori already has a playlist called {spoken(name)}, so no new one was made."
+    last_playlist = name
+    return new_playlist(name) or f"Made a new private playlist called {name}. It's empty for now."
+
+
+def playlist_menu(song_id, track):
+    """Open "Add to playlist" for the song that's playing. Returns (the menu's playlists, a function that closes it).
+    It goes through search because that menu has every playlist, and the one in the bottom bar only has some."""
+    title, _, artist = track.rpartition(" by ")
+    album = run_applescript('tell application "Spotify" to return album of current track').stdout.strip()
+
+    def options(page):
+        same_song = []
+        for row in (x for x in page if x["role"] == "AXRow"):
+            inside = list(everything([row]))
+            more = next((x for x in inside if x["role"] == "AXPopUpButton" and x["name"].startswith("More options")), None)
+            link = next((x for x in inside if "/track/" in x["url"]), None)
+            if not more or not link:
+                continue
+            if link["url"].split("?")[0].endswith("/track/" + song_id):
+                return more
+            # one song can have a few IDs, like the single and the album version, and search may not show the one
+            # that's playing. The whole title has to match, so a remix or live version never counts
+            artists = [simplify(x["name"]) for x in inside if "/artist/" in x["url"]]
+            if link["name"].strip().lower() == title.strip().lower() and simplify(artist) in artists:
+                same_album = any("/album/" in x["url"] and simplify(x["name"]) == simplify(album) for x in inside)
+                same_song.append((same_album, more))
+        return max(same_song, key=lambda found: found[0])[1] if same_song else None
+
+    def close():
+        if menu_item(["Add to playlist"], "AXMenuItem"):
+            again = menu_item([button["name"]], "AXPopUpButton")  # pressing it a second time closes it
+            if again:
+                press("Spotify", again)
+
+    last = None
+
+    def playlists():
+        items = [x for x in read_spotify() if x["role"] == "AXMenuItem"]
+        start = next((i for i, x in enumerate(items) if x["name"] == "New playlist"), None)
+        nonlocal last
+        now = items[start + 1:] if start is not None else None
+        settled, last = now and now == last, now  # the list moves while it loads, so wait until two looks match
+        return now if settled else None
+
+    button = search_spotify(f"{title} {artist}", options)
+    if not button or not press("Spotify", button):
+        return None, lambda: None
+    add = wait_for_page(lambda: menu_item(["Add to playlist"], "AXMenuItem"), 5)
+    if not add or not press("Spotify", add):
+        close()
+        return None, close
+    return wait_for_page(playlists, 5), close
+
+
+@put_back
+def add_to_playlist(name):
+    """Add the song that's playing to one of Rori's playlists, and make the playlist if there isn't one."""
+    global last_playlist
+    name = re.sub(r"\s+playlist$", "", name.strip(), flags=re.I)
+    if simplify(name).removeprefix("my ") in ("liked songs", "liked", "likes", "saved songs", "favorites"):
+        return like_current_song()
+    if no_name(name):
+        return "Nothing was added, because it's not clear which playlist. Ask which one."
+    state, track = now_playing() if run_applescript('application "Spotify" is running').stdout.strip() == "true" else ("", "")
+    if state not in ("playing", "paused") or not track:
+        return "Nothing is playing, so there's no song to add."
+    # remember the song now, in case the next one starts while this is working
+    song_id = current_song_id()
+    if now_playing()[1] != track:
+        return "The song changed just then, so nothing was added. Ask again."
+    if not spotify_ready():
+        return "Couldn't read Spotify, so nothing was added."
+
+    playlists, close = playlist_menu(song_id, track)
+    if playlists is None:
+        return f"Couldn't open Spotify's playlist menu for {track}, so nothing was added."
+    found = match_playlist([x["name"] for x in playlists], name)
+    is_new = not found
+    last_playlist = found or name
+    if is_new:
+        close()
+        problem = new_playlist(name)
+        if problem:
+            return f"{problem} {track} wasn't added."
+        found = name[:100].strip()
+        playlists, close = playlist_menu(song_id, track)
+    # Spotify either says "Added to gym" or asks about a song that's already there
+    def answer():
+        items = read_spotify()
+        no = next((x for x in items if x["role"] == "AXButton" and simplify(x["name"]) == "dont add"), None)
+        return no or next((x for x in items if x["role"] == "AXStaticText" and x["name"].rstrip(".") == "Added to " + found.rstrip(".")), None)
+
+    # a press can miss, mostly right after a playlist is made. Trying again is safe, because Spotify asks before adding a song twice
+    pressed = False
+    for attempt in range(2):
+        if attempt:
+            close()
+            playlists, close = playlist_menu(song_id, track)
+        item = next((x for x in playlists or [] if x["name"] == found), None)
+        if not item or not press("Spotify", item):
+            continue
+        said = wait_for_page(answer, 5)
+        if said and said["role"] == "AXButton":
+            press("Spotify", said)
+            if not pressed:
+                return f"{track} is already in Rori's playlist {spoken(found)}."
+        if said:
+            return f"Added {track} to Rori's {'new ' if is_new else ''}playlist {spoken(found)}."
+        pressed = True
+    close()
+    if pressed:
+        return f"Pressed add for {track}, but can't tell if it went into {spoken(found)}. Check Spotify."
+    return (f"Made a new playlist called {found}, but c" if is_new else "C") + f"ouldn't add {track} to it."
+
+
+last_playlist = ""  # so "remove the songs from it" works after ODIN just used a playlist
+
+
+def library_filter(words):
+    """Type into the sidebar's own search box. It's hidden until its button is pressed."""
+    def box():
+        return next((x for x in read_spotify() if x["role"] == "AXTextField" and x["name"].startswith("Type to filter")), None)
+    found = box()
+    if not found:
+        button = menu_item(["Search in Your Library"], "AXButton")
+        found = button and press("Spotify", button) and wait_until(box, 3)
+    return bool(found) and type_into("Spotify", found, words)
+
+
+def clear_library_filter():
+    """Empty that box again, so Rori's sidebar looks the way it did."""
+    items = read_spotify()
+    box = next((x for x in items if x["role"] == "AXTextField" and x["name"].startswith("Type to filter")), None)
+    # Spotify's main search box has a button with the same name, so take the one sitting next to this box
+    clear = box and next((x for x in items if x["name"] == "Clear search field" and x["path"][:len(box["path"]) - 2] == box["path"][:-2]), None)
+    if clear:
+        press("Spotify", clear)
+
+
+def no_name(name):
+    """True for "my playlist" and the like. "my" would match a playlist called My Deer."""
+    words = set(simplify(name).split())
+    return words <= {"my", "the", "a", "an", "this", "that", "new", "playlist", "one", "it"}
+
+
+def open_playlist(name, exact=False):
+    """Open one of Rori's playlists. Returns (its name, None), or (None, a sentence saying why not)."""
+    if no_name(name):
+        return None, "It's not clear which playlist, so nothing was removed. Ask which one."
+    def buttons():
+        library = read_part("Your Library")
+        return {re.split(r" (?:Mixed p|P)laylist \u2022 ", x["name"])[0].removesuffix(" Pinned").removesuffix(" Downloaded"): x
+                for x in library if x["role"] == "AXButton" and "laylist \u2022 " in x["name"]}
+
+    def find():
+        shown = buttons()
+        found = match_playlist(shown, name)
+        return (found, shown[found]) if found else None
+
+    def opened():
+        return any(is_part(x, "page") and x["name"].startswith(found + " - playlist by ") for x in read_part("page"))
+
+    hit, filtered = find(), False
+    if not hit:  # the sidebar only shows some of them
+        filtered = library_filter(name)
+        hit = filtered and wait_for_page(find, 4)
+    try:
+        if not hit:
+            return None, f"Rori doesn't have a playlist called {name}, so nothing was removed."
+        found, button = hit
+        if exact and simplify(found) != simplify(name):
+            return None, f"There's no playlist called {name}. The closest is {spoken(found)}. Nothing was removed, so say its exact name to empty it."
+        if not press("Spotify", button) or not wait_for_page(opened, 6):
+            return None, f"Couldn't open {spoken(found)}, so nothing was removed."
+        return found, None
+    finally:
+        if filtered:
+            clear_library_filter()
+
+
+def playlist_songs(playlist):
+    """The songs on an open playlist's page, as [(title by artists, its options button)]."""
+    page = read_part("page")
+    if not any(is_part(x, "page") and x["name"].startswith(playlist + " - playlist by ") for x in page):
+        return None  # Rori clicked away, so stop
+    # Spotify's recommendations are in a different table, so they're never touched
+    table = next((x for x in page if x["role"] == "AXTable" and x["name"] == playlist), None)
+    return [(x["name"].removeprefix("More options for "), x) for x in everything([table] if table else [])
+            if x["role"] == "AXPopUpButton" and x["name"].startswith("More options for ")]
+
+
+def remove_row(playlist, options):
+    """Press "Remove from this playlist" for one song, and check that it's gone."""
+    before = len(playlist_songs(playlist) or [])
+    if not press("Spotify", options):
+        return False
+    remove = wait_for_page(lambda: menu_item(["Remove from this playlist"], "AXMenuItem"), 4)
+    if not remove:
+        press("Spotify", options)  # close the menu
+        return False
+    if not press("Spotify", remove):
+        return False
+
+    def gone():
+        songs = playlist_songs(playlist)
+        return songs is not None and (len(songs) < before or options["name"] not in [x["name"] for _, x in songs])
+
+    return bool(wait_for_page(gone, 5))
+
+
+@put_back
+def remove_from_playlist(name="", everything_in_it=False):
+    """Take the song that's playing out of a playlist, or every song. The playlist itself stays."""
+    global last_playlist
+    name = name or last_playlist
+    if not name:
+        return "It's not clear which playlist, so nothing was removed. Ask which one."
+    track = "" if everything_in_it else whats_playing().partition(": ")[2].rstrip(".")
+    if not everything_in_it and not track:
+        return "Nothing is playing, so there's no song to remove."
+    if not spotify_ready():
+        return "Couldn't read Spotify, so nothing was removed."
+    # emptying can't be undone, so a typo must never pick a different playlist
+    playlist, problem = open_playlist(name, exact=everything_in_it)
+    if problem:
+        return problem
+    last_playlist = playlist
+    loaded = wait_for_page(lambda: playlist_songs(playlist), 5)
+    if not loaded:
+        return f"{spoken(playlist)} is already empty, or its songs didn't load. Nothing was removed."
+
+    if not everything_in_it:
+        title, _, artist = track.rpartition(" by ")
+        match = next((x for song, x in loaded if song.lower().startswith(f"{title} by ".lower())
+                      and simplify(artist) in simplify(song.rpartition(" by ")[2])), None)
+        if not match:
+            return f"{track} isn't in {spoken(playlist)}, as far as I can see. Nothing was removed."
+        if remove_row(playlist, match):
+            return f"Removed {track} from Rori's playlist {spoken(playlist)}."
+        return f"Couldn't remove {track} from {spoken(playlist)}."
+
+    removed, misses = 0, 0
+    while misses < 3:
+        songs = playlist_songs(playlist)
+        if songs is None:
+            break
+        if not songs:
+            # the list can look empty while it loads, so make sure before saying it's done
+            if wait_for_page(lambda: playlist_songs(playlist), 2):
+                continue
+            return f"Removed all {removed} songs from Rori's playlist {spoken(playlist)}. The playlist is still there." if removed != 1 \
+                else f"Removed the only song from Rori's playlist {spoken(playlist)}. The playlist is still there."
+        if remove_row(playlist, songs[0][1]):
+            removed, misses = removed + 1, 0
+        else:
+            misses += 1
+    return f"Removed {removed} songs from {spoken(playlist)}, then got stuck, so some are still there."
+
+
+@put_back
+def delete_playlist(name=""):
+    """Delete one of Rori's playlists. Needs its exact name, because it can't be undone from here."""
+    global last_playlist
+    name = name or last_playlist
+    if not name:
+        return "It's not clear which playlist, so nothing was deleted. Ask which one."
+    if simplify(name).removeprefix("my ") in ("liked songs", "liked", "likes", "saved songs"):
+        return "Liked Songs can't be deleted."
+    if not spotify_ready():
+        return "Couldn't read Spotify, so nothing was deleted."
+    playlist, problem = open_playlist(name, exact=True)
+    if problem:
+        return problem.replace("removed", "deleted").replace("to empty it", "to delete it")
+
+    options = wait_for_page(lambda: next((x for x in read_part("page") if x["role"] == "AXPopUpButton"
+                                          and x["name"] == "More options for " + playlist), None), 5)
+    if not options or not press("Spotify", options):
+        return f"Couldn't open the menu for {spoken(playlist)}, so it wasn't deleted."
+    delete = wait_for_page(lambda: menu_item(["Delete"], "AXMenuItem"), 4)
+    if not delete or not press("Spotify", delete):
+        press("Spotify", options)  # close the menu
+        return f"Spotify won't let me delete {spoken(playlist)}. It may be someone else's playlist."
+    # Spotify's own "are you sure" button has the playlist's name in it, so this can't delete a different one
+    sure = wait_until(lambda: menu_item([f"Delete {playlist}?"], "AXButton"), 5)
+    if not sure or not press("Spotify", sure):
+        cancel = menu_item(["Cancel"], "AXButton")
+        if cancel:
+            press("Spotify", cancel)
+        return f"Couldn't confirm it in Spotify, so {spoken(playlist)} wasn't deleted."
+
+    def gone():
+        library = read_part("Your Library")
+        return library and library[0]["name"] == "Your Library" and not any(
+            x["name"].startswith(playlist + " ") and "laylist \u2022 " in x["name"] for x in library)
+
+    # look twice, because the sidebar can flicker while it reloads
+    if wait_for_page(gone, 8) and not time.sleep(0.5) and wait_for_page(gone, 4):
+        if last_playlist == playlist:
+            last_playlist = ""
+        return f"Deleted Rori's playlist {spoken(playlist)}."
+    return f"Pressed delete on {spoken(playlist)}, but it still shows in Spotify. Check there."
+
+
 def wake_spotify():
     """If Spotify is already open, get it sharing its labels early, because the first time can be slow."""
     if run_applescript('application "Spotify" is running').stdout.strip() == "true":
@@ -833,6 +1225,26 @@ def song_credits():
     words = ". ".join(f"{line[0]}: {', '.join(line[1:])}" for line in lines if len(line) > 1)
     summary = who_made_it(track, {line[0]: line[1:] for line in lines})
     return f"{summary}{FULL_CREDITS}{words}."
+
+
+def about_song():
+    """What Spotify knows about the song that's playing: its album, and who wrote and produced it."""
+    playing = whats_playing()
+    if not playing.startswith("Spotify is now "):
+        return playing
+    track = playing.partition(": ")[2].rstrip(".")
+    title, _, artist = track.rpartition(" by ")
+    album = run_applescript('tell application "Spotify" to return album of current track').stdout.strip()
+    about = f"This is {track}"
+    if album:
+        about += ", a single" if simplify(album) == simplify(title) else f", from {album}"
+    try:
+        credits = song_credits()
+    except PermissionError as error:
+        return f"{about}. I couldn't look up who made it: {error}"
+    # if the credits didn't load, the album is still worth saying
+    made_by = credits.split(FULL_CREDITS)[0] if FULL_CREDITS in credits else "I couldn't load who wrote or produced it."
+    return f"{about}. {made_by}"
 
 
 def up_next(count=4):
@@ -1025,5 +1437,25 @@ LIKED_BY_TOOL = {
             "properties": {"artist": {"type": "string", "description": "The artist's name, e.g. Labi Siffre"}},
             "required": ["artist"],
         },
+    },
+}
+
+MAKE_PLAYLIST_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "make_playlist",
+        "description": "Make a new empty playlist in Spotify",
+        "parameters": {"type": "object", "properties": {
+            "name": {"type": "string", "description": "What to call it, e.g. gym"}}, "required": ["name"]},
+    },
+}
+
+ADD_TO_PLAYLIST_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "add_to_playlist",
+        "description": "Add the song that's playing now to one of Rori's playlists. It makes the playlist if there isn't one",
+        "parameters": {"type": "object", "properties": {
+            "name": {"type": "string", "description": "The playlist's name, e.g. gym"}}, "required": ["name"]},
     },
 }

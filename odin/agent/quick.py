@@ -36,11 +36,16 @@ MY_LIKES = r"(?:my )?(?:likes|(?:liked|saved) (?:songs?|music|tracks?|playlist)|
 LIKED = rf"(?:(?:that'?s|thats|that are|that i have|i have) )?(?:from|in|on|of|off|out of) (?:{MY_LIKES})"
 
 
-COMMON = ["play", "music", "song", "songs", "some", "liked", "likes", "pause", "skip", "stop", "next", "open", "spotify"]
+COMMON = ["play", "music", "song", "songs", "some", "liked", "likes", "pause", "skip", "stop", "next", "open", "spotify", "playlist", "remove", "delete"]
+
+
+TYPOS = {"iut": "it", "itt": "it", "htis": "this", "tihs": "this", "teh": "the"}  # none of these are real words
 
 
 def fix_typo(word):
     """"muisc" -> "music". Only fixes swapped letters, so real names don't get changed."""
+    if word in TYPOS:
+        return TYPOS[word]
     for right in COMMON:
         if word[:1] + word[-1:] == right[0] + right[-1] and sorted(word) == sorted(right):
             return right
@@ -50,7 +55,7 @@ def fix_typo(word):
 # words that commands are made of. Names of songs and artists are never changed to these
 COMMAND_WORDS = ("play", "playing", "skip", "pause", "stop", "resume", "next", "previous", "music", "song", "songs", "track", "this", "that",
                  "what", "what's", "made", "wrote", "produced", "sings", "remove", "delete", "take", "unlike", "dislike", "like", "liked", "likes",
-                 "save", "saved", "from", "open", "time", "date", "today", "similar", "something", "recommend", "current", "already")
+                 "save", "saved", "from", "open", "time", "date", "today", "similar", "something", "recommend", "current", "already", "tell", "about")
 
 
 def fix_command_word(word):
@@ -101,13 +106,31 @@ def read_command(text):
     said = text.lower().strip().rstrip("?!. ")
     said = " ".join(fix_typo(word) for word in said.split())
     said = re.sub(r"^(?:hey |hi |yo |ok |okay )?(?:odin)?[, ]*", "", said)
+    said = re.sub(r'["\u201c\u201d]', "", said)  # delete the "chill" playlist
+    said = re.sub(r"(?<=\w )play list(?=$| called | named | please| pls| too)", "playlist", said)
     # "actually remove it", "no can you play some music": the first word changes nothing
     said = re.sub(r"^(?:(?:actually|wait|nah|no|oh|um|uh|so|okay so|ok so)[, ]+)+", "", said)
     said = re.sub(r"^(?:(?:can|could|will|would) (?:you|u)|(?:you|u) can) (?:please |pls )?", "", said)
     said = re.sub(r"^(?:please|pls) | (?:please|pls|for me)$", "", said).strip()
 
+    # "delete the chill playlist too". Not for play, because "Me Too" is a song
+    if re.match(r"(?:delete|remove|add|put|take|skip|pause|like|unlike|empty|clear) ", said):
+        said = re.sub(r",? (?:too|as well|also)$", "", said)
+    said = re.sub(r"^play me (?=(?:some|a|any|music|songs|something)\b)", "play ", said)
+
     if said in PHRASES:
         return call(*PHRASES[said])
+    if re.fullmatch(r"(?:pause|stop)(?: (?:it|this|the music|the song))? for (?:a|one|1|a few|\d+) (?:sec|second|bit|min|minute|moment)s?", said):
+        return call("music", {"action": "pause"})
+    if re.fullmatch(r"keep (?:the music|the song|this|it) (?:going|playing|on)", said):
+        return call("music", {"action": "play"})
+    if re.fullmatch(r"(?:ooh+|oh|yes|yeah|omg)?,? ?(?:add|save) this (?:one|song)", said):
+        return call("like_current_song", {})
+    if found := re.fullmatch(r"(?:play|put on) (?:the |some |my )?(.+?) (?:songs?|music|tracks?) (?:that )?(?:i|i've|ive|i have) (?:saved|liked)", said):
+        if not re.search(r"\b(?:and|then|by|any|some|all|favou?rite)\b|,", found[1]):
+            return call("play_artist", {"artist": found[1], "liked_only": True})
+    if found := re.fullmatch(r"i need (?:the|my) (calculator|calendar|notes|reminders)(?: app)?", said):
+        return call("open_app", {"name": found[1]})
     # "play something similar to what you just played", "play another one like that"
     if re.fullmatch(r"(?:play|put on|give me|find(?: me)?|recommend(?: me)?|suggest) (?:me )?(?:something|some|songs?|music|stuff|more|another|one|a|an|(?:some|more|another|a) (?:songs?|music|stuff|one|track))(?: else)?"
                     r" (?:that'?s |thats )?(?:similar to|like) (?:what(?:'?s| is| was|ever)?(?: (?:u|you|i|we|it|is|was|are|were|r|just|currently|now))* (?:play|played|playing|heard|on)|(?:this|that|the) (?:last |current )?(?:one|song|track)|this|that|it)(?: (?:rn|now|right now|just now|before))?", said):
@@ -118,6 +141,9 @@ def read_command(text):
     # "no what r u playing rn whats playing rn": the end of the message is clear enough
     if re.search(r"\b(?:what(?:'?s| is)|what (?:r|are) (?:u|you)) playing(?: rn| now| right now)?$|^what(?:'?s| is) the name of this song$", said):
         return call("whats_playing", {})
+    # not "what's this song about", because Spotify doesn't know what the words mean
+    if re.fullmatch(r"(?:tell me|give me|what can (?:you|u) tell me)(?: (?:more|something|a bit|a little|some info|info|details))*(?: about| on) (?:this|the|that|the current) (?:song|track|one)(?: (?:that'?s )?playing)?(?: (?:rn|right now|now))?", said):
+        return call("about_song", {})
     if re.fullmatch(r"who (?:made|wrote|produced) (?:this|it|that)(?: (?:song|track|one))?", said):
         return call("song_credits", {})
     # "like this song" is a command, but "i like this song" is just talking
@@ -139,6 +165,41 @@ def read_command(text):
     if re.fullmatch(rf"(?:is|r|are) {this} (?:already |even )?(?:in|on|one of) (?:{MY_LIKES})(?: already| yet)?|(?:did|have) i (?:already )?(?:like|liked|save|saved) {this}(?: already| yet)?"
                     rf"|is {this} (?:liked|saved)(?: already| yet)?", said):
         return call("is_liked", {})
+    # "remove all the songs from the listen playlist", "no im saying remove the songs from it"
+    cut = re.sub(r"^(?:i'?m saying|i said|i meant|just) ", "", said)
+    out = r"(?:remove|delete|take|clear|get rid of) "
+    if re.fullmatch(rf"{out}(?:all|everything|(?:all )?(?:of )?(?:the |those )?(?:songs|music|tracks))(?: out)? (?:from|in|of|off) (?:it|there|that|that playlist|this playlist|the playlist)", cut):
+        return call("remove_from_playlist", {"everything_in_it": True})
+    if found := re.fullmatch(rf"(?:{out}(?:everything|all|(?:all )?(?:of )?(?:the |my )?(?:songs|music|tracks))(?: out)? (?:from|in|of|off)|empty|clear|clear out|empty out) (?:my |the )?(?:playlist (?:called |named )?(.+)|(.+?) playlist)", cut):
+        if not re.search(r"\b(?:and|then|by|except|but)\b|,", found[1] or found[2]):
+            return call("remove_from_playlist", {"name": as_typed(found[1] or found[2], text), "everything_in_it": True})
+        return None
+    # the word "playlist" has to be there, so "delete listen" never deletes one
+    if re.fullmatch(r"(?:delete|remove|get rid of) (?:that|this|the) playlist", cut):
+        return call("delete_playlist", {})
+    if found := re.fullmatch(r"(?:delete|remove|get rid of) (?:my |the )?(?:playlist (?:called |named )?(.+)|((?:(?!\b(?:from|in|of|off|songs?|everything|all)\b).)+?) playlist)", cut):
+        if not re.search(r"\b(?:and|then|except|but)\b|,", found[1] or found[2]):
+            return call("delete_playlist", {"name": as_typed(found[1] or found[2], text)})
+        return None
+    one = r"(?:this|it|that|(?:this|that|the|the current) (?:song|track|one))"
+    if re.fullmatch(rf"{out}{one}(?: out)? (?:from|of|off) (?:there|(?:that|the|my|this) playlist)", cut):
+        return call("remove_from_playlist", {})
+    if found := re.fullmatch(rf"{out}{one}(?: out)? (?:from|of|off) (?:my |the )?(?:playlist (?:called |named )?(.+)|(.+?) playlist)", cut):
+        if not re.search(r"\b(?:and|then)\b|,", found[1] or found[2]):
+            return call("remove_from_playlist", {"name": as_typed(found[1] or found[2], text)})
+        return None
+    # "make a playlist called gym", "add this song to my gym playlist", or both at once
+    song = r"(?:this|it|that|(?:this|that|the|the current) (?:song|track|one))"
+    make = r"(?:make|create|start) (?:me )?(?:a |another )?(?:new )?(?:spotify )?playlist (?:called|named|for) "
+    if found := re.fullmatch(rf"{make}(.+?),? (?:and|then|and then) (?:add|put|throw) {song} (?:to|in|into|on|onto) (?:it|there)", said):
+        return call("add_to_playlist", {"name": as_typed(found[1], text)})
+    if (found := re.fullmatch(rf"{make}(.+)", said)) and not re.search(r"\b(?:and|then) (?:add|put|play|throw|open)\b|,", found[1]):
+        return call("make_playlist", {"name": as_typed(found[1], text)})
+    if found := re.fullmatch(rf"(?:add|save|put|throw) {song} (?:to|in|into|on|onto) (?:(?:my |the |a )?(?:new )?playlist (?:called |named )?(.+)|(?:my |the )?(.+?) playlist)", said):
+        name = found[1] or found[2]
+        if name not in ("a", "a new", "new", "my", "the", "this", "that", "queue", "library") and not re.search(r"\b(?:and|then)\b|,", name):
+            return call("add_to_playlist", {"name": as_typed(name, text)})
+        return None
     if found := re.fullmatch(r"open (?:up )?(.+)", said):
         # "open notes and calculator" is two apps, "open notes and play hello" isn't
         apps = [re.sub(r"^(?:open|my|the) ", "", part) for part in re.split(r",? and |, ?", found[1])]
@@ -161,7 +222,7 @@ def read_command(text):
     if re.fullmatch(rf"play (?:(?:{ANY_SONG}|a random (?:song|one)|one) (?:from|in|on|of|off|out of) )?(?:{MY_LIKES})", whole_list) \
             or re.fullmatch(rf"play {ANY_SONG} (?:that )?(?:i|i've|ive) (?:liked|saved)", whole_list):
         return call("play_liked_songs", {})
-    if found := re.fullmatch(r"play (?:my )?(?:liked|saved) (?:songs?|music|tracks?) (?:by|from) (.+)", play):
+    if found := re.fullmatch(r"play (?:my )?(?:liked|saved) (?:songs?|music|tracks?) (?:by|from) (.+)", re.sub(r"^play (?:any|a|a random|some|one)(?: of)?(?: my)? (?=liked|saved)", "play ", play)):
         return call("play_artist", {"artist": found[1], "liked_only": True})
     # "play my gym playlist", "play the playlist gym", "play todays top hits playlist on spotify"
     if found := re.fullmatch(r"play (?:my |the )?(?:playlist (?:called |named )?(.+?)|(.+?) playlist)( on spotify| from spotify|)", play):
@@ -189,6 +250,8 @@ def read_command(text):
     # follow-ups with no name, like "play the most popular", are about the artist that's playing
     if found := re.fullmatch(rf"play (?:the |their |his |her )?(?:({number}) )?(?:most popular|biggest|most played|top)(?: (?:song|track|hit|one))?(?: (?:by|from|of) {their})?", play):
         return call("play_artist", {"artist": "them", "rank": ranks[found[1] or "first"]})
+    if found := re.fullmatch(rf"play (?:his|her|their) ({number})(?: (?:one|song|track|hit))?", play):
+        return call("play_artist", {"artist": "them", "rank": ranks[found[1]]})
     if re.fullmatch(rf"play (?:(?:more|another|another one|(?:another|a different|some more|more) (?:songs?|track|music)|something else|something|{ANY_SONG}) (?:by|from|of) {their}|more {their})", play):
         return call("play_artist", {"artist": "them"})
     if re.fullmatch(r"play (?:another|a different)(?: (?:one|song|track))?|play something else", play):
@@ -214,6 +277,12 @@ def read_command(text):
         if not set(found[1].split()) & NEEDS_MODEL:
             return call("play_anything", {"name": found[1]})
     return None
+
+
+def as_typed(name, text):
+    """Rori's own capital letters, because this name goes into Spotify: "late night" -> "Late Night"."""
+    start = text.lower().find(name)
+    return text[start:start + len(name)] if start >= 0 else name
 
 
 def calls(tools):

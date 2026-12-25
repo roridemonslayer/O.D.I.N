@@ -62,6 +62,14 @@ def send_key(app_number, letter, key_number=0):
         cf.CFRelease(key)
 
 
+ax.AXIsProcessTrusted.restype = ctypes.c_bool
+
+
+def allowed():
+    """Whether macOS lets the app ODIN runs in (like VS Code or Terminal) read other apps."""
+    return ax.AXIsProcessTrusted()
+
+
 def read_app(app_name, item=None, action=None, words="", start=None):
     """Everything on an app's screen, as nested dicts. Empty list if it can't be read.
 

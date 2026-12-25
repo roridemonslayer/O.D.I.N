@@ -126,3 +126,34 @@ what's your favorite song | none
 i ran out of time on my exam | none
 thanks | none
 good night | none
+# playlists
+make a playlist called gym | make_playlist name=gym
+can u make me a new playlist named late night drive | make_playlist name=late night drive
+i want a new playlist for studying, call it focus | make_playlist name=focus
+add this song to my gym playlist | add_to_playlist name=gym
+make a playlist called gym and add this song to it | add_to_playlist name=gym
+this one belongs in my party playlist | add_to_playlist name=party
+i've been meaning to clean up my playlists | none
+remove all the songs from the listen playlsit | remove_from_playlist name=listen everything_in_it=true
+no im saying remove the songs from it | remove_from_playlist everything_in_it=true
+remove this song from the somber playlist | remove_from_playlist name=somber
+delete the listen playlist | delete_playlist name=listen
+can you make a playlist called somber and add this song to it ? | add_to_playlist name=somber
+tell me about this song | about_song
+tell me more about this song | about_song
+# Rori's chat on Dec 24
+remove this song from my playlist | remove_from_playlist
+hey play me some music | music action=play
+tell me abouyt htis song | about_song
+can you make a playlsit called maria and put this song in it | add_to_playlist name=maria
+actually delete that playlist | delete_playlist
+delete the "chill" playlist too | delete_playlist name=chill
+no delete the chill play list | delete_playlist name=chill
+make a new playlist called "chill" and add this song in there | add_to_playlist name=chill
+can you play any liked song from paramore pls | play_artist artist=paramore liked_only=true
+can you play his first | play_artist artist=them rank=1
+can you play his 5th | play_artist artist=them rank=5
+remove this song from my liked song | unlike_current_song
+play a song similar to this one | play_similar
+no im saying remove the songs from iut | remove_from_playlist everything_in_it=true
+play me too by meghan trainor | play_song title=me too artist=meghan trainor
