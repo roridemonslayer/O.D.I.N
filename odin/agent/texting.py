@@ -1,5 +1,6 @@
 import re
 import sys
+import time
 import unicodedata
 from difflib import SequenceMatcher
 
@@ -29,6 +30,19 @@ NO = re.compile(rf"{NO_WORDS}(?:[\s,.!]+{NO_WORDS})*", re.I)
 UNCLEAR = re.compile(rf"{YES_WORDS}\b|.*\bsend\b", re.I)
 CHANGE = re.compile(r"(?:(?:no|nah|wait|actually)[, ]+)*(?:change it to|make it say|make it|say|change it so it says)[: ]+(.+)", re.I | re.S)
 ORDER = {"1": 0, "first": 0, "1st": 0, "2": 1, "second": 1, "2nd": 1, "3": 2, "third": 2, "3rd": 2, "4": 3, "fourth": 3, "4th": 3}
+
+# answers to "Want to reply?" that already have the reply in them: "say wyd", "tell him im busy"
+SAY = re.compile(rf"(?:{YES_WORDS}[\s,.!]+)*(?:say|(?:reply|respond)(?: with)?(?! to\b| with\b| back\b)|tell (?:him|her|them)|text (?:him|her|them)(?: back)?)[:,]?\s+(.+)", re.I | re.S)
+FOR_ODIN = re.compile(r"(?:hey |ok |okay )?(?:odin|play|put on|open|skip|pause|add|remove|delete|make)\b", re.I)
+# who gets through when Do Not Disturb is on
+DND = r"(?:my |the )?(?:dnd|do not disturb|vip)(?: list)?"
+WHEN = r"(?: (?:on|during|when|while|if|in|with|even)\b.*(?:dnd|do not disturb).*)?"
+LET_IN = re.compile(rf"(?:let|allow) (.+?) (?:through|thru|text me|to text me){WHEN}|(?:add|put) (.+?) (?:to|on) {DND}", re.I)
+KEEP_OUT = re.compile(rf"(?:don'?t let|stop letting) (.+?) (?:through|thru|text me){WHEN}|(?:remove|take|delete) (.+?) (?:from|off|off of) {DND}", re.I)
+WHO = re.compile(rf"who (?:can|is allowed to|gets?) (?:text me|get through|gets? through|through|reach me){WHEN}|who'?s? (?:is )?on {DND}|(?:show(?: me)?|what'?s|whats) {DND}", re.I)
+
+FRESH = 300  # seconds. After this, "yes" probably isn't about that text anymore
+NEXT_ALERT = 60  # seconds before someone else's text can take over an alert Rori ignored
 
 waiting = None  # the text that hasn't been sent yet
 last_person = None  # so "text them ..." works after texting someone
@@ -159,9 +173,80 @@ def next_question():
         w["asking"] = "message"
         return f"What do you want to say to {name}?"
     w["asking"] = "send"
-    guess = f"I don't see {w['typed']} in your contacts, but I found {name}. " if w["guessed"] else ""
-    number = f" at {w['address'] if '@' in w['address'] else 'the number ending in ' + text_tools.key(w['address'])[-4:]}" if w["many"] else ""
+    guess = f"I don't see {w['typed']} in your contacts, but I found {name}. " if w.get("guessed") else ""
+    number = f" at {w['address'] if '@' in w['address'] else 'the number ending in ' + text_tools.key(w['address'])[-4:]}" if w.get("many") else ""
     return f"{guess}To {name}{number}: \"{w['message']}\" Send it?"
+
+
+def can_alert(address):
+    """False while Rori is in the middle of texting someone, so a reply can't go to the wrong person."""
+    w = waiting
+    if not w:
+        return True
+    age = time.time() - w["at"]
+    same = text_tools.key(w.get("address", "")) == text_tools.key(address)
+    return age > FRESH or (w["asking"] == "reply" and (same or age > NEXT_ALERT))
+
+
+def start_reply(name, address, chat):
+    """Someone texted, and ODIN just asked if Rori wants to reply."""
+    global waiting, last_person
+    last_person = {"person": {"id": None, "name": name, "nickname": ""}, "address": address, "chats": {text_tools.key(address): chat}}
+    waiting = {**last_person, "message": "", "asking": "reply", "at": time.time()}
+
+
+def answer_alert(text):
+    """What Rori says after "Want to reply?". None if it isn't about the reply."""
+    global waiting
+    said = text.strip().rstrip(".! ").replace("\u2019", "'")
+    name = waiting["person"]["name"]
+    if YES.fullmatch(said):
+        waiting["asking"] = "reply_text"
+        return f"What do you want to say to {name}?"
+    if NO.fullmatch(said):
+        waiting = None
+        return "Okay."
+    if found := SAY.fullmatch(text.strip()):
+        waiting["message"] = clean_message(found[1])
+        return send()  # Rori said what to say and who it's for is clear, so there's nothing left to ask
+    if read_request(text) or quick_command(text) or FOR_ODIN.match(text.strip()):
+        return None
+    # "wyd" could be for them or for ODIN
+    waiting.update(message=text.strip(), asking="send")
+    return f"Send \"{waiting['message']}\" to {name}?"
+
+
+def dnd_reply(text):
+    """"let jordan through on dnd", "take jordan off my dnd list", "who can text me on dnd". None if it's not about that."""
+    said = text[START.match(text).end():].strip().rstrip("?!. ").replace("\u2019", "'")
+    people = text_tools.picked()
+    if WHO.fullmatch(said):
+        if not people:
+            return "Nobody gets through on Do Not Disturb yet. To add someone, say: let Jordan through on dnd."
+        return f"On Do Not Disturb, I'll only tell you about texts from {listed([p['name'] for p in people]).replace(' or ', ' and ')}."
+    found = KEEP_OUT.fullmatch(said) or LET_IN.fullmatch(said)
+    if not found:
+        return None
+    typed = plain(re.sub(r"^my ", "", found[1] or found[2], flags=re.I))
+    if typed in ("this", "it", "that", "me", "this song"):
+        return None
+    if found.re is KEEP_OUT:
+        out = [p for p in people if f" {typed} " in f" {plain(p['name'])} "]
+        if len(out) != 1:
+            return f"{typed} isn't on your Do Not Disturb list." if not out else f"Which one: {listed([p['name'] for p in out])}? Say it again with the full name."
+        text_tools.save_picked([p for p in people if p is not out[0]])
+        return f"Okay, {out[0]['name']} won't get through on Do Not Disturb."
+    match, rest, _, guessed = split_name(typed, text_tools.all_people())
+    names = sorted({p["name"] or p["nickname"] for p in match})
+    if not names or rest.strip():
+        return f"I couldn't find {typed} in your contacts, so I didn't add anyone."
+    if len(names) > 1 or guessed:
+        return f"Did you mean {listed(names)}? Say it again with the full name."
+    keys = sorted({text_tools.key(address) for p in match for _, address in text_tools.addresses(p["id"])})
+    if not keys:
+        return f"{names[0]} is in your contacts, but without a phone number or email."
+    text_tools.save_picked([p for p in people if p["name"] != names[0]] + [{"name": names[0], "keys": keys}])
+    return f"Done. When Do Not Disturb is on, I'll still tell you if {names[0]} texts."
 
 
 def send():
@@ -175,7 +260,7 @@ def send():
         if "in time" in str(error):
             return f"Messages took too long, so I don't know if that went to {name}. Check Messages before you send it again."
         return f"That didn't send. {error}"
-    last_person = w["person"]
+    last_person = {"person": w["person"], "address": w["address"], "chats": w["chats"]}
     if not chat:
         return f"I gave it to Messages for {name}. You haven't texted them from this Mac before, so check that it went through."
     return f"Sent to {name}."
@@ -187,6 +272,22 @@ def text_reply(text):
     global waiting
     note = ""
     try:
+        if waiting and waiting["asking"] in ("reply", "reply_text"):
+            if time.time() - waiting["at"] > FRESH:
+                waiting = None
+            elif waiting["asking"] == "reply":
+                if reply := answer_alert(text):
+                    return reply, ""
+                waiting = None  # Rori asked for something else, and nothing was being sent
+            elif re.fullmatch(r"(?:cancel|never ?mind|nvm|forget it)[.! ]*", text.strip(), re.I):
+                waiting = None
+                return "Okay, I won't reply.", ""
+            else:
+                waiting["message"] = text.strip()  # exactly what Rori typed
+                return send(), ""
+        if reply := dnd_reply(text):
+            note, waiting = ("I didn't send that text." if waiting else ""), None
+            return reply, note
         request = read_request(text)
         # "text" could be the start of what Rori wants to say, so an answer to "what do you want to say" comes first
         if waiting and waiting["asking"] == "message":
@@ -220,7 +321,8 @@ def text_reply(text):
         if plain(first) in ("him", "her", "them"):
             if not last_person:
                 return "Who do you want to text? Say it with their name, like: text Jordan I'm outside.", note
-            people, message, typed, guessed = [last_person], after, plain(first), False
+            waiting = {**last_person, "message": clean_message(after), "asking": None, "at": time.time()}
+            return next_question(), note
         else:
             everyone = text_tools.all_people()
             people, message, typed, guessed = split_name(request, everyone)
@@ -231,7 +333,7 @@ def text_reply(text):
             other = re.match(r"[\s,]*and (\S.*)", message, re.I | re.S)
             if other and not LEAD_IN.match(message)[0].strip() and split_name(other[1], everyone)[0] and not split_name(other[1], everyone)[3]:
                 return "I can only text one person at a time. Who's first?", note
-        waiting = {"people": people, "message": clean_message(message), "typed": typed, "guessed": guessed, "asking": None}
+        waiting = {"people": people, "message": clean_message(message), "typed": typed, "guessed": guessed, "asking": None, "at": time.time()}
         return next_question(), note
     except TextError as error:
         waiting = None

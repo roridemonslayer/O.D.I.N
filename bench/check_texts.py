@@ -75,7 +75,30 @@ CASES = [
     (["text bartholomew hi", "yes"], []),
     (["text empty person hi", "yes"], []),
 ]
-NOT_TEXTING = ["next", "next song", "test this", "texts are annoying", "he texted me", "text me", "open messages", "play message in a bottle",
+# someone texts first. ALERT is Jordan, OTHER is a number that isn't in Contacts
+ALERT, OTHER = ("Jordan", "+15550000001", "iMessage;-;+15550000001"), ("a number ending in 0042", "+15550000042", "SMS;-;+15550000042")
+ALERTS = [
+    ([ALERT, "say wyd"], [("1", "wyd")]),
+    ([ALERT, "yes", "hru"], [("1", "hru")]),
+    ([ALERT, "yea", "no"], [("1", "no")]),
+    ([ALERT, "yea", "text me when ur home lol"], [("1", "text me when ur home lol")]),
+    ([ALERT, "yes", "nvm", "yes"], []),
+    ([ALERT, "tell him im otw"], [("1", "im otw")]),
+    ([ALERT, "yeah say yo"], [("1", "yo")]),
+    ([ALERT, "wyd"], []),  # might be for ODIN, so it asks
+    ([ALERT, "wyd", "yes"], [("1", "wyd")]),
+    ([ALERT, "wyd", "no", "yes"], []),
+    ([ALERT, "no", "yes"], []),
+    ([ALERT, "what time is it", "yes"], []),
+    ([ALERT, "play something chill", "yes"], []),
+    ([ALERT, "reply to mary saying hi", "yes"], [("2", "hi")]),
+    ([ALERT, "text mary hi", "yes"], [("2", "hi")]),
+    ([ALERT, "no", "text him sorry was busy", "yes"], [("1", "sorry was busy")]),
+    ([OTHER, "say who is this"], [("2", "who is this")]),
+]
+CASES += ALERTS
+
+NOT_TEXTING = ["add this to my playlist", "let me think", "add this song to my gym playlist", "next", "next song", "test this", "texts are annoying", "he texted me", "text me", "open messages", "play message in a bottle",
                "send it", "yes", "write me a poem", "tell me about this song", "what's a text editor", "pause the music", "play text me by dj quik"]
 
 FAKED = ['To Jordan: "What\'s up?" Send it?', "Send it?", "I texted Jordan.", "Sent.", "I can't send texts without a tool."]
@@ -89,7 +112,7 @@ for sentence in FAKED + NOT_FAKED:
 for chat, wanted in CASES:
     sent.clear()
     texting.waiting = texting.last_person = None
-    replies = [texting.text_reply(said)[0] for said in chat]
+    replies = [texting.text_reply(said)[0] if isinstance(said, str) else texting.start_reply(*said) for said in chat]
     if sent != wanted:
         broken += 1
         print("BROKEN ", chat, "\n        wanted", wanted, "\n        sent  ", sent, "\n        said  ", replies)
@@ -98,5 +121,32 @@ for said in NOT_TEXTING:
     if (reply := texting.text_reply(said)[0]) is not None:
         broken += 1
         print("BROKEN ", said, "isn't a text, but ODIN said:", reply)
-print(f"{len(CASES) + len(NOT_TEXTING) + len(FAKED + NOT_FAKED) - broken} texting checks work, {broken} broken")
+# Do Not Disturb: only picked people get through, and nobody can take over a reply in progress
+import tempfile
+sys.path.append(str(ROOT / "odin/watchers"))
+import text_watcher
+text_tools.PICKED = Path(tempfile.mkdtemp()) / "people.json"
+texting.waiting = None
+RULES = []
+text_watcher.dnd_on = lambda: False
+RULES.append(("DND off lets everyone in", text_watcher.gets_through("+15550000042")))
+text_watcher.dnd_on = lambda: True
+RULES.append(("DND on keeps people out", not text_watcher.gets_through("+15550000001")))
+texting.text_reply("let jordan through on dnd")
+RULES.append(("a picked person gets through", text_watcher.gets_through("+1 (555) 000-0001") and not text_watcher.gets_through("+15550000042")))
+RULES.append(("two people with the same name aren't guessed", "Did you mean" in texting.text_reply("add taylor to my dnd list")[0] and len(text_tools.picked()) == 1))
+RULES.append(("the list can be read", "Jordan" in texting.text_reply("who can text me on dnd?")[0]))
+texting.text_reply("take jordan off my dnd list")
+RULES.append(("a removed person is kept out", not text_watcher.gets_through("+15550000001")))
+texting.start_reply(*ALERT)
+RULES.append(("someone new can't take over a reply", not texting.can_alert(OTHER[1]) and texting.can_alert(ALERT[1])))
+texting.text_reply("yes")
+RULES.append(("not even the same person, once Rori is writing", not texting.can_alert(ALERT[1])))
+texting.waiting["at"] -= 400
+RULES.append(("an old alert is dropped", texting.text_reply("yes")[0] is None and not texting.waiting))
+for rule, works in RULES:
+    if not works:
+        broken += 1
+        print("BROKEN ", rule)
+print(f"{len(RULES) + len(CASES) + len(NOT_TEXTING) + len(FAKED + NOT_FAKED) - broken} texting checks work, {broken} broken")
 sys.exit(bool(broken))

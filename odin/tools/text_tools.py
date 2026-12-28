@@ -1,4 +1,6 @@
+import json
 import subprocess
+from pathlib import Path
 
 # Finds people in Contacts and sends texts through the Messages app, both with AppleScript.
 # The model never gets these as tools. Only agent/texting.py uses them, after Rori says yes.
@@ -104,3 +106,53 @@ on run {theAddress, theMessage, theChat}
         end if
     end tell
 end run""", address, message, chat)
+
+
+PICKED = Path(__file__).resolve().parent.parent / "dnd_people.json"  # stays on this Mac, it's in .gitignore
+
+
+def picked():
+    """The people who get through when Do Not Disturb is on: [{"name", "keys"}]"""
+    try:
+        return json.loads(PICKED.read_text())
+    except (OSError, ValueError):
+        return []
+
+
+def save_picked(people):
+    PICKED.write_text(json.dumps(people, indent=2))
+
+
+names = {}  # {number: name}, so Contacts is only read again for a number it hasn't seen
+
+
+def name_for(address):
+    """"+15550001234" -> "Jordan", or "a number ending in 1234" if they're not in Contacts."""
+    if key(address) not in names:
+        unknown = address if "@" in address else f"a number ending in {key(address)[-4:]}"
+        try:
+            names.update(all_numbers())
+        except TextError:
+            return unknown
+        names.setdefault(key(address), unknown)
+    return names[key(address)]
+
+
+def all_numbers():
+    """Every number and email in Contacts, with whose it is."""
+    out = run_script(JOIN + """
+on run
+    tell application "Contacts"
+        set theNames to name of every person
+        set thePhones to value of phones of every person
+        set theEmails to value of emails of every person
+    end tell
+    set out to {}
+    repeat with i from 1 to count of theNames
+        set end of out to my join({item i of theNames} & (item i of thePhones) & (item i of theEmails))
+    end repeat
+    set AppleScript's text item delimiters to (character id 30)
+    return out as text
+end run""", app="Contacts")
+    people = [person.split(GAP) for person in out.split(NEXT)]
+    return {key(address): name for name, *addresses in people for address in addresses if address and name != "missing value"}
