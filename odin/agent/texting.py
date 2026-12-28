@@ -5,6 +5,7 @@ from difflib import SequenceMatcher
 
 sys.path.append("../tools")
 import text_tools
+from quick import quick_command
 from text_tools import TextError
 
 # "text jordan i'm outside" -> finds Jordan, reads the text back, and sends it only if Rori says yes.
@@ -14,10 +15,18 @@ START = re.compile(r"\s*(?:(?:hey|hi|yo|ok|okay|actually|odin|please|pls|now)[, 
 # "send a message to jordan", "send jordan a text"
 SEND_TO = re.compile(r"(?:send|shoot|write) (?:a |an )?(?:new )?(?:text|message|msg|imessage|txt)(?: message)? to ", re.I)
 SEND_NAME = re.compile(r"(?:send|shoot|write) (.+?) (?:a |an )(?:text|message|msg|imessage|txt)\b[:, ]*", re.I)
+# "reply to jordan", "respond to what jordan just sent me", "reply to jordan's text"
+REPLY = re.compile(r"(?:reply|respond|write back|text back)(?: back)? to (?:(what|whatever|the (?:last )?(?:text|message|msg)|that (?:text|message|msg))(?: that| from)? )?", re.I)
+THEY_SENT = re.compile(r"(.+?)(?:'s (?:last )?(?:text|message|msg)| (?:just |recently )?(?:sent|texted|messaged|said|asked)(?: to)?(?: me)?(?: just now| rn)?)(?=$|[\s:,])", re.I | re.S)
 # words between the name and the text that aren't part of the text
 LEAD_IN = re.compile(r"[\s:,\-]*(?:(?:back )?(?:saying|and say|to say|and tell (?:him|her|them))(?: that)?\b[\s:,]*|that (?=(?:i|i'?m|i'?ll|we|we're)\b))?", re.I)
-YES = re.compile(r"(?:y|ye+s*|yea+h*|ya+|yep|yup|sure|ok|okay|send|send it|do it|go|go ahead|go for it|yes+ send it|yea+h* send it|yes+ please|yes+ pls|looks good|perfect)", re.I)
-NO = re.compile(r"(?:n|no+|nah+|nope|cancel|cancel it|stop|wait|don'?t|don'?t send(?: it)?|no don'?t|no don'?t send it|never ?mind|nvm|forget it)", re.I)
+# any mix of these is a yes: "ye send it", "yeah go ahead". One other word ("yes but later") and it isn't
+YES_WORDS = (r"(?:y|ye+s*|yse|yea+h*|ya+h*|yep|yup|yuh|sure|ok|okay|k|bet|alright|perfect|looks good|for sure|please|pls|now|go for it|go ahead|go|do it"
+             r"|send(?: (?:it|that|this|the text))?(?: to (?:him|her|them))?)")
+YES = re.compile(rf"{YES_WORDS}(?:[\s,.!]+{YES_WORDS})*", re.I)
+NO_WORDS = r"(?:n|no+|nah+|nope|cancel(?: it| that)?|stop|wait|don'?t(?: send(?: (?:it|that))?)?|never ?mind|nvm|forget it)"
+NO = re.compile(rf"{NO_WORDS}(?:[\s,.!]+{NO_WORDS})*", re.I)
+UNCLEAR = re.compile(rf"{YES_WORDS}\b|.*\bsend\b", re.I)
 CHANGE = re.compile(r"(?:(?:no|nah|wait|actually)[, ]+)*(?:change it to|make it say|make it|say|change it so it says)[: ]+(.+)", re.I | re.S)
 ORDER = {"1": 0, "first": 0, "1st": 0, "2": 1, "second": 1, "2nd": 1, "3": 2, "third": 2, "3rd": 2, "4": 3, "fourth": 3, "4th": 3}
 
@@ -38,6 +47,11 @@ def read_request(text):
         return rest[found.end():].strip()
     if found := SEND_NAME.match(rest):
         return f"{found[1]}: {rest[found.end():]}".strip()
+    if found := REPLY.match(rest):
+        rest = rest[found.end():].strip()
+        # "jordan just sent me saying wyd" -> "jordan: saying wyd"
+        who = THEY_SENT.match(rest) if found[1] or re.match(r"\S+'s ", rest) else None
+        return f"{who[1]}: {rest[who.end():]}".strip() if who else rest
     first, _, after = rest.partition(" ")
     first = first.lower()
     # "tewxt" is close enough. "texts" and "texted" are just talking about texts
@@ -82,7 +96,10 @@ def clean_message(text):
     text = text[LEAD_IN.match(text).end():].strip()
     if len(text) > 1 and text[0] + text[-1] in ('""', "\u201c\u201d"):
         text = text[1:-1]
-    return text
+    # Rori opened a quote and never closed it
+    if sum(text.count(mark) for mark in '"\u201c\u201d') == 1:
+        text = text.strip('"\u201c\u201d')
+    return text.strip()
 
 
 def listed(names):
@@ -189,6 +206,8 @@ def text_reply(text):
             if waiting["asking"] == "send" and (found := CHANGE.fullmatch(text.strip())):
                 waiting["message"] = clean_message(found[1])
                 return next_question(), ""
+            if waiting["asking"] == "send" and len(said.split()) <= 5 and UNCLEAR.match(said) and not quick_command(text):
+                return "Was that a yes? Say yes to send it, or no to cancel.", ""
             if waiting["asking"] in ("person", "address") and (choice := pick(text, waiting["options"])):
                 waiting[waiting["asking"]] = choice["value"]
                 return next_question(), ""

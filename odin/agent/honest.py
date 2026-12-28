@@ -13,20 +13,27 @@ CLAIMS = re.compile(
     rf"|(?:\bis|\w's) (?:now |already |currently )playing\b"
     rf"|\bi(?:'ve| have)? (?:just )?(?:opened|paused|skipped|queued|resumed|put on|started playing|turned (?:on|off))\b"
     rf"|\bi(?:'ll|'m| will| am) (?:now |just )?(?:play|put on|open|queue|skip|pause|playing|putting on|opening|queuing|skipping|pausing)\b{SAYING}"
-    rf"|\bi(?:'ve| have|'ll| will|'m| am)? (?:just |now )?(?:texted|messaged|texting|messaging|text|message|sent|send|sending)\b|^(?:okay|ok|sure|got it|done)?[,.! ]*(?:texting|messaging|(?:text|message) sent|sent)\b"
     rf"|\b(?:added|removed)\b.*\b(?:liked|likes|playlist)\b"
     rf"|\b(?:couldn't|can't|cannot|could not|didn't) (?:find|open|play)\b.*\bspotify\b"
 )
 NUDGE = ("(Rori can't see this note. You just answered as if you had done something, but you didn't call a tool, so nothing happened. "
          "If Rori asked for music or an app, or said yes to your suggestion, call the right tool now. Fix typos in names first. "
          "If no tool fits, say plainly that you didn't do it.)")
-ADMIT = "I didn't actually do anything there. Give me the exact song, artist or app and I'll try again. For a text, say it like: text Jordan I'm outside."
+# texting.py sends the texts, never the model. So if the model talks as if it's sending one, or copies "Send it?", it's made up
+TEXTS = re.compile(
+    r"\bi(?:'ve| have|'ll| will|'m| am)? (?:just |now )?(?:texted|messaged|texting|messaging|text|message|sent|send|sending)\b"
+    r"|^(?:okay|ok|sure|got it|done)?[,.! ]*(?:texting|messaging|(?:text|message) sent|sent)\b"
+    r"|^send it\?$|[\"\u201c\u201d] ?send it\?$|^to [^:]{1,40}: ?[\"\u201c]"
+    r"|\b(?:can't|cannot|didn't|couldn't) (?:actually )?(?:send|text|message)\b"
+)
+TEXT_HELP = "I didn't send anything. To text someone, start with text and their name, like: text Jordan I'm outside."
+ADMIT = "I didn't actually do anything there. Give me the exact song, artist or app and I'll try again."
 
 
 def claims_action(sentence):
     """True if a sentence says ODIN did something, or tried to. Questions don't count."""
     said = sentence.lower().replace("\u2019", "'").strip()
-    return not said.endswith("?") and bool(CLAIMS.search(said))
+    return bool(TEXTS.search(said)) or (not said.endswith("?") and bool(CLAIMS.search(said)))
 
 
 def checked_chat(messages, tools, show):
@@ -60,6 +67,10 @@ def honest_chat(messages, tools, show):
     reply, claimed = checked_chat(messages, tools, show)
     if not claimed:
         return reply
+    # asking again can't help with a text, because the model has no way to send one
+    if any(TEXTS.search(part.strip()) for part in re.split(r"(?<=[.!?])\s+", reply["content"].lower().replace("\u2019", "'"))):
+        show(TEXT_HELP)
+        return {"role": "assistant", "content": TEXT_HELP}
     # the false claim and the note aren't saved, so they can't confuse ODIN later
     reply, claimed = checked_chat(messages + [reply, {"role": "user", "content": NUDGE}], tools, show)
     if claimed:
