@@ -3,6 +3,7 @@ from llm import chat, warm_up
 from quick import quick_command
 from honest import honest_chat
 from trim import trim
+from texting import text_reply
 from keyboard import ask
 import sys 
 import threading
@@ -150,6 +151,14 @@ while True:
 
     messages.append({"role": "user", "content": text})
     trim(messages, TOOL_SCHEMAS)
+    # texts never go to the model, so it can't send one or change the words
+    texting, note = text_reply(text)
+    if note:
+        print("ODIN:", note)
+    if texting:
+        print("ODIN:", texting)
+        messages.append({"role": "assistant", "content": texting})
+        continue
     # clear commands skip the model; everything else goes to it
     quick = quick_command(text)
     reply = quick or honest_chat(messages, TOOL_SCHEMAS, show)

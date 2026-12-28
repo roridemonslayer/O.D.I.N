@@ -13,13 +13,14 @@ CLAIMS = re.compile(
     rf"|(?:\bis|\w's) (?:now |already |currently )playing\b"
     rf"|\bi(?:'ve| have)? (?:just )?(?:opened|paused|skipped|queued|resumed|put on|started playing|turned (?:on|off))\b"
     rf"|\bi(?:'ll|'m| will| am) (?:now |just )?(?:play|put on|open|queue|skip|pause|playing|putting on|opening|queuing|skipping|pausing)\b{SAYING}"
+    rf"|\bi(?:'ve| have|'ll| will|'m| am)? (?:just |now )?(?:texted|messaged|texting|messaging|text|message|sent|send|sending)\b|^(?:okay|ok|sure|got it|done)?[,.! ]*(?:texting|messaging|(?:text|message) sent|sent)\b"
     rf"|\b(?:added|removed)\b.*\b(?:liked|likes|playlist)\b"
     rf"|\b(?:couldn't|can't|cannot|could not|didn't) (?:find|open|play)\b.*\bspotify\b"
 )
 NUDGE = ("(Rori can't see this note. You just answered as if you had done something, but you didn't call a tool, so nothing happened. "
          "If Rori asked for music or an app, or said yes to your suggestion, call the right tool now. Fix typos in names first. "
          "If no tool fits, say plainly that you didn't do it.)")
-ADMIT = "I didn't actually do anything there. Give me the exact song, artist or app and I'll try again."
+ADMIT = "I didn't actually do anything there. Give me the exact song, artist or app and I'll try again. For a text, say it like: text Jordan I'm outside."
 
 
 def claims_action(sentence):
