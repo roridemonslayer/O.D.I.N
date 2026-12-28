@@ -232,6 +232,7 @@ def read_command(text):
     # "play frank ocean's second most popular song", "play the 3rd most popular song by sza"
     ranks = {"top": 1, "first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4, "fifth": 5, "5th": 5,
              "sixth": 6, "6th": 6, "seventh": 7, "7th": 7, "eighth": 8, "8th": 8, "ninth": 9, "9th": 9, "tenth": 10, "10th": 10}
+    ranks.update({f"{n}{end}": n for n in range(11, 101) for end in ("st", "nd", "rd", "th")})  # past 10, the tool explains the limit
     number = "|".join(ranks)
     if found := re.fullmatch(rf"play (.+?)(?:'s|s') ({number})(?: most popular| biggest| most played)? (?:song|track|hit)", play) \
             or re.fullmatch(rf"play (?:the |their )?({number})(?: most popular| biggest| most played)? (?:song|track|hit) (?:by|from) (.+)", play):
@@ -243,9 +244,11 @@ def read_command(text):
     best = r"(?:most popular|biggest|most played|top)(?: (?:song|track|hit|one))?"
     if found := re.fullmatch(rf"play (?:the |their )?{best} (?:by|from|of) (.+)", play) or re.fullmatch(rf"play (.+?)(?:'s|s') {best}", play):
         return call("play_artist", {"artist": "them" if re.fullmatch(their, found[1]) else found[1], "rank": 1})
-    # "play the most popular selena gomez song", or "the most selena gomez song" with the word left out
-    if found := re.fullmatch(r"play (?:the )?(?:most popular|most played|biggest) (.+?) (?:song|track|hit)", play) \
-            or re.fullmatch(r"play the most (?!recent|new|streamed|underrated|popular|played)(\S+ .+?) (?:song|track|hit)", play):
+    # "play the 4th most popular frank ocean song", "play the most popular selena gomez song"
+    if found := re.fullmatch(rf"play (?:the )?(?:({number}) )?(?:most popular|most played|biggest) (.+?) (?:song|track|hit)", play):
+        return call("play_artist", {"artist": found[2], "rank": ranks[found[1] or "first"]})
+    # "play the most selena gomez song", with the word left out
+    if found := re.fullmatch(r"play the most (?!recent|new|streamed|underrated|popular|played)(\S+ .+?) (?:song|track|hit)", play):
         return call("play_artist", {"artist": found[1], "rank": 1})
     # follow-ups with no name, like "play the most popular", are about the artist that's playing
     if found := re.fullmatch(rf"play (?:the |their |his |her )?(?:({number}) )?(?:most popular|biggest|most played|top)(?: (?:song|track|hit|one))?(?: (?:by|from|of) {their})?", play):

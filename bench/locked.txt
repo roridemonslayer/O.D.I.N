@@ -43,6 +43,7 @@ pause for a min
 play a random song from my liked
 play a song similar to this one
 play deftones from my liked songs
+play frank ocean's 4th most popular song
 play ghostin by ariana grande
 play ivy by frank ocean
 play liked songs by ariana grande
@@ -62,9 +63,12 @@ play songs by tyler the creator
 play songs from my likes
 play stand by me by ben e king
 play stop the music by rihanna
+play the 3rd most popular song by sza
+play the 4th most popular frank ocean song
 play the most popular
 play the most popular selena gomez song
 play the previous one
+play the second biggest sza song
 play the song passionfruit by drake
 put on hello by adele
 put on my liked songs

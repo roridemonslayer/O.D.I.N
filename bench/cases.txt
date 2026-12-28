@@ -19,6 +19,10 @@ who made this song | song_credits
 play somethign similar to what u just played | play_similar
 play the most popular | play_artist artist=them rank=1
 play the most popular selena gomez song | play_artist artist=selena gomez rank=1
+play the 4th most popular frank ocean song | play_artist artist=frank ocean rank=4
+play the second biggest sza song | play_artist artist=sza rank=2
+play frank ocean's 4th most popular song | play_artist artist=frank ocean rank=4
+play the 3rd most popular song by sza | play_artist artist=sza rank=3
 who made trhis song | song_credits
 what's the name of this song | whats_playing
 # liking the current song
