@@ -60,6 +60,15 @@ CASES = [
     (["text jordan hi", "no send it"], []),
     (["text jordan hi", "don't send it yet"], []),
     (["text jordan hi", "ok skip", "yes"], []),
+    (["jordan just texted me can you respond saying wsp ", "yes"], [("1", "wsp")]),
+    (["jordan texted me, reply back with hru", "yes"], [("1", "hru")]),
+    (["yo jordan just messaged me tell him im busy rn", "ye"], [("1", "im busy rn")]),
+    (["jordan just texted me can you respond", "wsp", "yes"], [("1", "wsp")]),
+    (["text jordan hi", "yes", "respond saying lol", "yes"], [("1", "hi"), ("1", "lol")]),
+    (["respond saying lol", "yes"], []),
+    (["tell jordan im outside", "yes"], [("1", "im outside")]),
+    (["let jordan know im outside", "yes"], [("1", "im outside")]),
+    (["can you tell my mom i love her", "yes"], [("7", "i love her")]),
     # nothing goes out without a yes
     (["text jordan hi"], []),
     (["text jordan hi", "no"], []),
@@ -83,6 +92,7 @@ ALERTS = [
     ([ALERT, "yea", "no"], [("1", "no")]),
     ([ALERT, "yea", "text me when ur home lol"], [("1", "text me when ur home lol")]),
     ([ALERT, "yes", "nvm", "yes"], []),
+    ([ALERT, "can you respond saying wsp"], [("1", "wsp")]),
     ([ALERT, "tell him im otw"], [("1", "im otw")]),
     ([ALERT, "yeah say yo"], [("1", "yo")]),
     ([ALERT, "wyd"], []),  # might be for ODIN, so it asks
@@ -98,10 +108,10 @@ ALERTS = [
 ]
 CASES += ALERTS
 
-NOT_TEXTING = ["add this to my playlist", "let me think", "add this song to my gym playlist", "next", "next song", "test this", "texts are annoying", "he texted me", "text me", "open messages", "play message in a bottle",
+NOT_TEXTING = ["tell me a joke", "tell the truth do you like me", "let me know when its 5", "jordan texted me", "jordan texted me and said he hates me", "jordan texted me can you tell me a joke", "add this to my playlist", "let me think", "add this song to my gym playlist", "next", "next song", "test this", "texts are annoying", "he texted me", "text me", "open messages", "play message in a bottle",
                "send it", "yes", "write me a poem", "tell me about this song", "what's a text editor", "pause the music", "play text me by dj quik"]
 
-FAKED = ['To Jordan: "What\'s up?" Send it?', "Send it?", "I texted Jordan.", "Sent.", "I can't send texts without a tool."]
+FAKED = ['To Jordan: "What\'s up?" Send it?', "Send it?", "I texted Jordan.", "Sent.", "I can't send texts without a tool.", "I don't handle messaging.", "I can't respond to texts or messages on Jordan's behalf."]
 NOT_FAKED = ["You should text him.", "Did he text you back?", "Are you going to send it?", "That text was cold.", "Want to talk about it?"]
 
 broken = 0

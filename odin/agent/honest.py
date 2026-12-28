@@ -25,6 +25,7 @@ TEXTS = re.compile(
     r"|^(?:okay|ok|sure|got it|done)?[,.! ]*(?:texting|messaging|(?:text|message) sent|sent)\b"
     r"|^send it\?$|[\"\u201c\u201d] ?send it\?$|^to [^:]{1,40}: ?[\"\u201c]"
     r"|\b(?:can't|cannot|didn't|couldn't) (?:actually )?(?:send|text|message)\b"
+    r"|\b(?:can't|cannot|don't|unable to) (?:actually )?(?:handle|do|respond to|reply to|access|read) (?:your |any )?(?:text|messag)"
 )
 TEXT_HELP = "I didn't send anything. To text someone, start with text and their name, like: text Jordan I'm outside."
 ADMIT = "I didn't actually do anything there. Give me the exact song, artist or app and I'll try again."

@@ -19,6 +19,14 @@ SEND_NAME = re.compile(r"(?:send|shoot|write) (.+?) (?:a |an )(?:text|message|ms
 # "reply to jordan", "respond to what jordan just sent me", "reply to jordan's text"
 REPLY = re.compile(r"(?:reply|respond|write back|text back)(?: back)? to (?:(what|whatever|the (?:last )?(?:text|message|msg)|that (?:text|message|msg))(?: that| from)? )?", re.I)
 THEY_SENT = re.compile(r"(.+?)(?:'s (?:last )?(?:text|message|msg)| (?:just |recently )?(?:sent|texted|messaged|said|asked)(?: to)?(?: me)?(?: just now| rn)?)(?=$|[\s:,])", re.I | re.S)
+# "jordan just texted me can you respond saying wsp": what happened first, then what to do about it
+NEWS = re.compile(r"(?:(?:hey|yo|ok|okay|so|odin)[, ]+)*(.+?) (?:just |has |recently )*(?:texted|messaged|replied|responded|hit me up|hmu|sent me (?:a |another )?(?:text|message|msg))(?: to)?(?: me)?(?: back)?(?: just now| rn| again)?"
+                  r"[\s,.!;:]+(?:(?:and|so|then|now|pls|please|can|could|will|would|you|u|i want (?:you|u) to|i wanna|i want to|i need to)[\s,]+)*"
+                  r"(?:(?:respond|reply|write|text|message|say)(?: back)?(?: to)?(?: (?:him|her|them|it|that))?(?: back)?|tell (?:him|her|them))\b(?:\s+with\b)?(.*)", re.I | re.S)
+# "respond saying wsp", with no name, means the last person
+BACK = re.compile(r"(?:respond|reply|text back|write back)(?: back)?\s+(?:saying|with|and say)\s+(.+)", re.I | re.S)
+TELL = re.compile(r"tell (?!me\b|us\b|him\b|her\b|them\b)(.+)", re.I | re.S)
+LET_KNOW = re.compile(r"let (?!me\b|us\b)(.+?) know (?:that )?(.+)", re.I | re.S)
 # words between the name and the text that aren't part of the text
 LEAD_IN = re.compile(r"[\s:,\-]*(?:(?:back )?(?:saying|and say|to say|and tell (?:him|her|them))(?: that)?\b[\s:,]*|that (?=(?:i|i'?m|i'?ll|we|we're)\b))?", re.I)
 # any mix of these is a yes: "ye send it", "yeah go ahead". One other word ("yes but later") and it isn't
@@ -56,7 +64,12 @@ def plain(text):
 
 def read_request(text):
     """What comes after "text" or "message", like "jordan i'm outside". None if this isn't about texting someone."""
+    if found := NEWS.fullmatch(text.strip()):
+        who = "them" if plain(found[1]) in ("he", "she", "they", "someone") else found[1]
+        return f"{who}: {found[2].strip()}".strip()
     rest = text[START.match(text).end():]
+    if found := BACK.fullmatch(rest.strip()):
+        return f"them: {found[1]}"
     if found := SEND_TO.match(rest):
         return rest[found.end():].strip()
     if found := SEND_NAME.match(rest):
@@ -73,6 +86,17 @@ def read_request(text):
     if not is_text or not after.strip() or re.match(r"(?:me|messages?|is|was|are|from|about)\b", after.strip(), re.I):
         return None
     return after.strip()
+
+
+def tell_request(text):
+    """"tell jordan im outside" or "let jordan know im outside", but only if Jordan is really in Contacts."""
+    rest = text[START.match(text).end():].strip()
+    found = LET_KNOW.fullmatch(rest) or TELL.fullmatch(rest)
+    if not found or quick_command(text):
+        return None
+    request = f"{found[1]}: {found[2]}" if found.re is LET_KNOW else found[1]
+    people, _, _, guessed = split_name(re.sub(r"^my ", "", request, flags=re.I), text_tools.all_people())
+    return request if people and not guessed else None
 
 
 def split_name(request, people):
@@ -206,7 +230,7 @@ def answer_alert(text):
     if NO.fullmatch(said):
         waiting = None
         return "Okay."
-    if found := SAY.fullmatch(text.strip()):
+    if found := SAY.fullmatch(text[START.match(text).end():].strip()):
         waiting["message"] = clean_message(found[1])
         return send()  # Rori said what to say and who it's for is clear, so there's nothing left to ask
     if read_request(text) or quick_command(text) or FOR_ODIN.match(text.strip()):
@@ -288,7 +312,7 @@ def text_reply(text):
         if reply := dnd_reply(text):
             note, waiting = ("I didn't send that text." if waiting else ""), None
             return reply, note
-        request = read_request(text)
+        request = read_request(text) or tell_request(text)
         # "text" could be the start of what Rori wants to say, so an answer to "what do you want to say" comes first
         if waiting and waiting["asking"] == "message":
             if NO.fullmatch(plain(text)):
