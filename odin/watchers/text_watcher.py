@@ -84,10 +84,18 @@ def describe(words):
 class TextWatcher:
     def __init__(self):
         self.last = newest()
+        self.told_quiet = False  # whether Rori knows nobody gets through right now
         self.held = {}  # texts Rori hasn't been told about yet: {chat: (address, [words])}
 
     def check(self):
         """Look for new texts, then tell Rori about one person if it's a good time."""
+        # going quiet without saying so looks like ODIN is broken
+        nobody = dnd_on() and not text_tools.picked()
+        if not nobody:
+            self.told_quiet = False
+        elif not self.told_quiet:
+            self.told_quiet = keyboard.alert("ODIN: A Focus is on and nobody's on your list, so I won't tell you about texts. "
+                                             "To add someone, say: let Jordan through on dnd.")
         for number, address, chat, words in new_texts(self.last):
             self.last = max(self.last, number)
             if gets_through(address):
