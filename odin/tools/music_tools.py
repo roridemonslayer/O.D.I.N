@@ -5,7 +5,7 @@ import time
 from difflib import SequenceMatcher  # scores how alike two pieces of text are
 from functools import wraps
 
-from screen import allowed, everything, press, read_app, select, type_into
+from screen import allowed, everything, press, row_count, read_app, select, type_into
 
 # what the model can ask for -> what Spotify calls it
 ACTIONS = {
@@ -238,8 +238,19 @@ def wait_for_page(check, seconds):
     return wait_until(nudge_and_check, seconds)
 
 
+TOO_SLOW = "Spotify is responding too slowly right now, so the search didn't finish. It may well be on Spotify. Ask again in a moment."
+
+
+def row_names(page):
+    return [x["name"] for x in page if x["role"] == "AXRow"]
+
+
 def search_spotify(search, find):
-    """Type into Spotify's search box, then return whatever find() spots in the results."""
+    """Type into Spotify's search box, then return whatever find() spots in the results.
+    None means it's really not there. If Spotify was too slow to tell, this raises an error instead."""
+    # when the Mac is busy, the last search's results can stay up for 7+ seconds under the new search's name
+    page = read_part("page")
+    old = row_names(page) if page and page[0]["name"].startswith("Search for") and not search_page(search) else None
     for attempt in range(3):
         search_box = wait_until(find_search_box, 5)
         typed = search_box and type_into("Spotify", search_box, search)
@@ -249,7 +260,7 @@ def search_spotify(search, find):
         # Rori would rather hear "couldn't find it" than have Spotify pop up
         show_labels()
     else:
-        return None
+        raise TimeoutError(TOO_SLOW)
 
     before, since = None, time.time()
 
@@ -261,12 +272,16 @@ def search_spotify(search, find):
             return found
         # the new page shows old results for a moment, so only give up
         # once it has stayed the same for a while
-        names = [x["name"] for x in page if x["role"] == "AXRow"]
+        names = row_names(page)
+        if names == old:
+            return None  # these are from the last search
         if names != before:
             before, since = names, time.time()
         return "nothing" if names and time.time() - since > 2.5 else None
 
-    answer = wait_for_page(results, 8)
+    answer = wait_for_page(results, 15)
+    if not answer:
+        raise TimeoutError(TOO_SLOW)
     return None if answer == "nothing" else answer
 
 
@@ -655,7 +670,12 @@ def liked_songs_by(artist):
     buttons = wait_for_page(liked_page, 10) or []
     titles = list(dict.fromkeys(b["name"].split(" ", 1)[1].rsplit(" by ", 1)[0] for b in buttons))
     if not titles:
-        return f"Spotify didn't show Rori's liked songs by {found['name']} in time. There may still be some, so don't say there aren't any."
+        return f"Spotify didn't show Rori's liked songs by {found['name']} in time. Ask again in a moment."
+    # Spotify only loads the first rows of a long list while it's hidden (scrolling it does nothing), so say when some are missing
+    table = next((x for x in read_part("page") if x["role"] == "AXTable" and x["name"] in (found["name"], "Liked Songs by " + found["name"])), None)
+    total = row_count("Spotify", table) - 1 if table else 0  # the header counts as a row
+    if total > len(buttons):
+        return f"Rori has {total} liked songs by {found['name']}, but Spotify only shows me the first {len(buttons)} while it's in the background: {'; '.join(titles)}."
     return f"Rori has {len(titles)} liked songs by {found['name']}: {'; '.join(titles)}."
 
 

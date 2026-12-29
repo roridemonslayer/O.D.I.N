@@ -161,6 +161,12 @@ def read_command(text):
         return call("play_similar", {})
     if re.fullmatch(r"(?:give me |got |do you have |play |any )?(?:some |any )?(?:song |music )?(?:recommendations?|recs)(?: for me)?", said):
         return call("play_similar", {})
+    # "which songs by paramore are in my liked songs", "what deftones songs have i liked"
+    have = rf"(?:(?:are|r|is|do i have|have i got)(?: saved| liked)? (?:in|on) (?:{MY_LIKES})|(?:do|did|have) i (?:like|liked|have liked|have saved|save|saved))"
+    if (found := re.fullmatch(rf"(?:which|what) (?:songs?|music|tracks?) (?:by|from) (.+?) {have}", said)
+            or re.fullmatch(rf"(?:which|what) (.+?) (?:songs?|music|tracks?) {have}", said)
+            or re.fullmatch(r"(?:show me|list|what are) my (?:liked|saved) (?:songs?|music|tracks?) (?:by|from) (.+)", said)):
+        return call("liked_songs_by", {"artist": found[1]})
     # "is it in my liked songs already", "did i like this song"
     if re.fullmatch(rf"(?:is|r|are) {this} (?:already |even )?(?:in|on|one of) (?:{MY_LIKES})(?: already| yet)?|(?:did|have) i (?:already )?(?:like|liked|save|saved) {this}(?: already| yet)?"
                     rf"|is {this} (?:liked|saved)(?: already| yet)?", said):
@@ -222,6 +228,13 @@ def read_command(text):
     if re.fullmatch(rf"play (?:(?:{ANY_SONG}|a random (?:song|one)|one) (?:from|in|on|of|off|out of) )?(?:{MY_LIKES})", whole_list) \
             or re.fullmatch(rf"play {ANY_SONG} (?:that )?(?:i|i've|ive) (?:liked|saved)", whole_list):
         return call("play_liked_songs", {})
+    # "play a song in my liked from ellie goulding", in any order. The word "by" or "from" can go before either part
+    some = rf"(?:{ANY_SONG}|a random (?:song|one)|one)"
+    i_liked = r"(?:that )?(?:i|i've|ive|i have) (?:like|liked|saved)"
+    if found := re.fullmatch(rf"play (?:{some} )?{LIKED} (?:by|from) (.+)", play) \
+            or re.fullmatch(rf"play {some} {i_liked} (?:by|from) (.+)", play) \
+            or re.fullmatch(rf"play {some} (?:by|from) (.+?) (?:{LIKED}|{i_liked})", play):
+        return call("play_artist", {"artist": found[1], "liked_only": True})
     if found := re.fullmatch(r"play (?:my )?(?:liked|saved) (?:songs?|music|tracks?) (?:by|from) (.+)", re.sub(r"^play (?:any|a|a random|some|one)(?: of)?(?: my)? (?=liked|saved)", "play ", play)):
         return call("play_artist", {"artist": found[1], "liked_only": True})
     # "play my gym playlist", "play the playlist gym", "play todays top hits playlist on spotify"

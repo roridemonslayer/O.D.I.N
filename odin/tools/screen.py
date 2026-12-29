@@ -24,6 +24,8 @@ for lib, name, gives, takes in [
     (cf, "CFStringGetCString", ctypes.c_bool, [PTR, ctypes.c_char_p, ctypes.c_long, ctypes.c_uint32]),
     (cf, "CFURLGetString", PTR, [PTR]),
     (cf, "CFBooleanGetValue", ctypes.c_bool, [PTR]),
+    (cf, "CFNumberGetValue", ctypes.c_bool, [PTR, ctypes.c_long, PTR]),
+    (cf, "CFNumberGetTypeID", ctypes.c_ulong, []),
     (cf, "CFGetTypeID", ctypes.c_ulong, [PTR]),
     (cf, "CFStringGetTypeID", ctypes.c_ulong, []),
     (cf, "CFURLGetTypeID", ctypes.c_ulong, []),
@@ -40,7 +42,8 @@ for lib, name, gives, takes in [
 
 NAMES = {
     n: cf.CFStringCreateWithCString(None, n.encode(), UTF8)
-    for n in ("AXRole", "AXDescription", "AXTitle", "AXValue", "AXURL", "AXChildren", "AXWindows", "AXMainWindow", "AXFocused", "AXPress")
+    for n in ("AXRole", "AXDescription", "AXTitle", "AXValue", "AXURL", "AXChildren", "AXWindows", "AXMainWindow", "AXFocused", "AXPress",
+              "AXARIARowCount")
 }
 
 
@@ -73,7 +76,7 @@ def allowed():
 def read_app(app_name, item=None, action=None, words="", start=None):
     """Everything on an app's screen, as nested dicts. Empty list if it can't be read.
 
-    If it's given an item and an action ("press", "select" or "type"), it does that
+    If it's given an item and an action ("press", "count", "select" or "type"), it does that
     to the item instead, and returns True if it worked.
     With start (an item's path), it only reads that part of the window, which is much faster.
     None of this needs the app to be in front.
@@ -171,6 +174,12 @@ def read_app(app_name, item=None, action=None, words="", start=None):
         if action == "press":
             return ax.AXUIElementPerformAction(element, NAMES["AXPress"]) == 0
 
+        if action == "count":
+            number, value = ctypes.c_long(0), get(element, "AXARIARowCount")
+            if value and cf.CFGetTypeID(value) == cf.CFNumberGetTypeID():
+                cf.CFNumberGetValue(value, 4, ctypes.byref(number))  # 4 = a 64-bit number
+            return number.value
+
         def select():
             return ax.AXUIElementSetAttributeValue(element, NAMES["AXFocused"], PTR.in_dll(cf, "kCFBooleanTrue")) == 0
 
@@ -213,6 +222,11 @@ def read_app(app_name, item=None, action=None, words="", start=None):
 def press(app_name, item):
     """Press a button or link that read_app found."""
     return read_app(app_name, item, "press")
+
+
+def row_count(app_name, table):
+    """How many rows a list really has, counting its header and the rows that aren't loaded. 0 if it doesn't say."""
+    return int(read_app(app_name, table, "count"))
 
 
 def select(app_name, item):

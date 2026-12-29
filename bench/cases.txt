@@ -161,3 +161,15 @@ remove this song from my liked song | unlike_current_song
 play a song similar to this one | play_similar
 no im saying remove the songs from iut | remove_from_playlist everything_in_it=true
 play me too by meghan trainor | play_song title=me too artist=meghan trainor
+wait play a song in my liked from ellie goulding | play_artist artist=ellie goulding liked_only=true
+play a song from my liked songs by ellie goulding | play_artist artist=ellie goulding liked_only=true
+play something in my liked by ellie goulding | play_artist artist=ellie goulding liked_only=true
+play a song from ellie goulding in my liked | play_artist artist=ellie goulding liked_only=true
+play a song by ellie goulding that i liked | play_artist artist=ellie goulding liked_only=true
+play a song i liked by ellie goulding | play_artist artist=ellie goulding liked_only=true
+play one of my liked songs by ellie goulding | play_artist artist=ellie goulding liked_only=true
+play music from my likes from ellie goulding | play_artist artist=ellie goulding liked_only=true
+which songs by paramore are in my liked songs | liked_songs_by artist=paramore
+what paramore songs have i liked | liked_songs_by artist=paramore
+what songs by paramore do i have in my liked | liked_songs_by artist=paramore
+list my liked songs by paramore | liked_songs_by artist=paramore
