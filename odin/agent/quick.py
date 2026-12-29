@@ -108,6 +108,8 @@ def read_command(text):
     said = re.sub(r"^(?:hey |hi |yo |ok |okay )?(?:odin)?[, ]*", "", said)
     said = re.sub(r'["\u201c\u201d]', "", said)  # delete the "chill" playlist
     said = re.sub(r"(?<=\w )play list(?=$| called | named | please| pls| too)", "playlist", said)
+    # "pretty chill wait odin can u skip this": the request starts after ODIN's name
+    said = re.sub(r"^.*\bodin[, ]+(?=(?:can|could|will|would) (?:you|u)\b|(?:please|pls|play|skip|pause|add|put|rename|change|update|remove|delete)\b)", "", said)
     # "actually remove it", "no can you play some music": the first word changes nothing
     said = re.sub(r"^(?:(?:actually|wait|nah|no|oh|um|uh|so|okay so|ok so)[, ]+)+", "", said)
     said = re.sub(r"^(?:(?:can|could|will|would) (?:you|u)|(?:you|u) can) (?:please |pls )?", "", said)
@@ -196,7 +198,7 @@ def read_command(text):
         return None
     # "make a playlist called gym", "add this song to my gym playlist", or both at once
     # "rename my gym playlist to leg day", "update the playlist title and add a mountain emoji to it"
-    which = r"(?:(?:the|my|this|that) playlist|it|(?:my |the )?(?:playlist (?:called |named )?(?P<a>.+?)|(?P<b>.+?) playlist))"
+    which = r"(?:(?:the|my|this|that) playlist|it|(?:my |the )?(?:playlist (?:(?:that'?s|that is|which is|called|named|tit\w*led) )*(?P<a>.+?)|(?P<b>.+?) playlist))"
     label = r"(?:'?s)?(?: (?:title|name))?"
     for pattern in (rf"rename {which} (?:to|as) (?P<new>.+)",
                     rf"(?:change|update|edit|set) (?:the )?(?:title|name) (?:of|for|on) {which} to (?P<new>.+)",
@@ -211,6 +213,15 @@ def read_command(text):
             new, emoji = ending[1], ending[2]
         args = {"name": as_typed(part.get("a") or part.get("b") or "", text), "new_name": as_typed(new, text), "emoji": emoji}
         return call("rename_playlist", {k: v for k, v in args.items() if v})
+    # looser: "update my playlist thats titled oregon trip to have a mountain emoji next to its title"
+    found = re.search(r"\b(?:add|put|have|has|give it|include|with|gets?|want|playlist(?= an? )) (?:a |an |the )?((?:(?!emoji)\S+ ){1,3})emoji\b", said)
+    if found and re.search(r"\bplaylist|\b(?:title|name)\b", said) and re.match(r"(?:i (?:want|need) )?(?:add|put|give|update|change|edit|rename|have|my|the)\b", said):
+        named = re.search(r"playlist (?:(?:that'?s|that is|which is|called|named|tit\w*led) )+(.+?)(?= (?:to|and|with|so|have|has|by|gets?|a|an)\b|$)", said) \
+            or re.search(r"\b(?:my|the) ((?:(?!\b(?:my|the|title|name|of|emoji|to|playlist'?s?)\b)\S+ )+?)playlist\b", said)
+        return call("rename_playlist", {**({"name": as_typed(named[1].strip(), text)} if named else {}), "emoji": found[1].strip()})
+    if found := re.fullmatch(rf"(?:change|update|edit|rename) {which} (?:to be|to|so it'?s) (?:called |named |titled )(?P<new>.+)", said):
+        name = found["a"] or found["b"] or ""
+        return call("rename_playlist", {**({"name": as_typed(name, text)} if name else {}), "new_name": as_typed(found["new"], text)})
     song = r"(?:this|it|that|(?:this|that|the|the current) (?:song|track|one))"
     make = r"(?:make|create|start) (?:me )?(?:a |another )?(?:new )?(?:spotify )?playlist (?:called|named|for) "
     if found := re.fullmatch(rf"{make}(.+?),? (?:and|then|and then) (?:add|put|throw) {song} (?:to|in|into|on|onto) (?:it|there)", said):

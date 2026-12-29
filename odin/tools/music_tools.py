@@ -1555,3 +1555,28 @@ ADD_TO_PLAYLIST_TOOL = {
             "name": {"type": "string", "description": "The playlist's name, e.g. gym"}}, "required": ["name"]},
     },
 }
+
+
+# main.py only shows this one to the model when Rori is talking about a playlist's name, so it can't get in the way of the others
+RENAME_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": "rename_playlist",
+        "description": "Change the name of one of Rori's playlists, or add an emoji to its name. This really works, so use it instead of saying you can't.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "The playlist's name now, e.g. gym. Leave it out if Rori didn't say one."},
+                "new_name": {"type": "string", "description": "The new name, only if Rori wants different words"},
+                "emoji": {"type": "string", "description": "What the emoji is, in words, e.g. mountain"},
+            },
+        },
+    },
+}
+
+
+def about_renaming(text):
+    """Is this message about changing a playlist's name?"""
+    said = text.lower()
+    return "playlist" in said and bool(re.search(r"\b(?:emoji|rename|retitle|title|titled|name|change|update|call)", said)) \
+        and not re.search(r"\b(?:make|create|start|new)\b", said)

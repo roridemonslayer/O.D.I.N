@@ -66,7 +66,8 @@ def score(file, show_misses):
     right = 0
     for said, answer in cases:
         # the same order as the real app: quick commands first, then the model
-        reply = quick_command(said) or chat([{"role": "system", "content": PROMPT}, {"role": "user", "content": said}], tools=TOOLS)
+        reply = quick_command(said) or chat([{"role": "system", "content": PROMPT}, {"role": "user", "content": said}],
+                                              tools=TOOLS + [music_tools.RENAME_SCHEMA] if music_tools.about_renaming(said) else TOOLS)
         got = [(c["function"]["name"], c["function"].get("arguments") or {}) for c in reply.get("tool_calls", [])]
         if passed(wanted(answer), got):
             right += 1
