@@ -13,7 +13,7 @@ CLAIMS = re.compile(
     rf"|(?:\bis|\w's) (?:now |already |currently )playing\b"
     rf"|\bi(?:'ve| have)? (?:just )?(?:opened|paused|skipped|queued|resumed|put on|started playing|turned (?:on|off))\b"
     rf"|\bi(?:'ll|'m| will| am) (?:now |just )?(?:play|put on|open|queue|skip|pause|playing|putting on|opening|queuing|skipping|pausing)\b{SAYING}"
-    rf"|\b(?:added|removed)\b.*\b(?:liked|likes|playlist)\b"
+    rf"|\b(?:added|removed|renamed|updated)\b.*\b(?:liked|likes|playlist)\b"
     rf"|\b(?:couldn't|can't|cannot|could not|didn't) (?:find|open|play)\b.*\bspotify\b"
 )
 NUDGE = ("(Rori can't see this note. You just answered as if you had done something, but you didn't call a tool, so nothing happened. "

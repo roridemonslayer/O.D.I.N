@@ -1,4 +1,6 @@
 actually delete that playlist
+add a fire emoji to my gym playlist
+add a skull emoji to it
 add this song to my gym playlist
 add this song to my likes
 add this to my liked songs
@@ -14,6 +16,8 @@ can you play his 5th
 can you play his first
 can you put this one in my liked songs
 can you turn the music off for a sec
+change the name of my gym playlist to leg day
+change the playlist name to summer with a sun emoji
 change the song
 delete the "chill" playlist too
 delete the listen playlist
@@ -78,6 +82,7 @@ play the most popular selena gomez song
 play the previous one
 play the second biggest sza song
 play the song passionfruit by drake
+put a red heart emoji in the title of my late night playlist
 put on hello by adele
 put on my liked songs
 put on the frank ocean songs i saved
@@ -86,6 +91,8 @@ remove it from my liked songs
 remove this song from my liked song
 remove this song from my playlist
 remove this song from the somber playlist
+rename my gym playlist to leg day
+rename the playlist to summer
 save this song for me
 shh i'm on a call, cut the music
 shuffle my liked songs
@@ -99,6 +106,7 @@ tell me more about this song
 throw on nights by frank ocean
 unlike this song
 unpause
+wait can you update the playlist title and add a mountain emoji to it?
 wait play a song in my liked from ellie goulding
 what day is it
 what paramore songs have i liked

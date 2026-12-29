@@ -10,7 +10,7 @@ import threading
 sys.path.append("../tools")
 from time_tools import TIME_TOOL, get_time, DATE_TOOL, get_date
 from app_tools import OPEN_APP_TOOL, open_app
-from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song, PLAY_ARTIST_TOOL, play_artist, PLAY_LIKED_SONGS_TOOL, play_liked_songs, whats_playing, like_current_song, unlike_current_song, play_anything, PLAY_PLAYLIST_TOOL, play_playlist, LIKE_TOOL, UNLIKE_TOOL, CREDITS_TOOL, song_credits, is_liked, SIMILAR_TOOL, play_similar, LIKED_BY_TOOL, liked_songs_by, MAKE_PLAYLIST_TOOL, make_playlist, ADD_TO_PLAYLIST_TOOL, add_to_playlist, remove_from_playlist, delete_playlist, about_song, wake_spotify, FULL_CREDITS, TOO_SLOW
+from music_tools import MUSIC_TOOL, music, PLAY_SONG_TOOL, play_song, PLAY_ARTIST_TOOL, play_artist, PLAY_LIKED_SONGS_TOOL, play_liked_songs, whats_playing, like_current_song, unlike_current_song, play_anything, PLAY_PLAYLIST_TOOL, play_playlist, LIKE_TOOL, UNLIKE_TOOL, CREDITS_TOOL, song_credits, is_liked, SIMILAR_TOOL, play_similar, LIKED_BY_TOOL, liked_songs_by, MAKE_PLAYLIST_TOOL, make_playlist, ADD_TO_PLAYLIST_TOOL, add_to_playlist, remove_from_playlist, delete_playlist, rename_playlist, about_song, wake_spotify, FULL_CREDITS, TOO_SLOW
 from permissions import ask_for_accessibility
 sys.path.append("../watchers")
 from text_watcher import watch_texts
@@ -102,6 +102,7 @@ TOOLS =   {
     "add_to_playlist": add_to_playlist,
     "remove_from_playlist": remove_from_playlist,  # quick.py only
     "delete_playlist": delete_playlist,  # quick.py only
+    "rename_playlist": rename_playlist,  # quick.py only
     "about_song": about_song,  # quick.py only
     "is_liked": is_liked,  # quick.py only
     "play_anything": play_anything,  # only quick.py uses this one and whats_playing
@@ -206,7 +207,7 @@ while True:
             show(reply["content"])
             break
 
-        if one_request and [name for name, _ in results] in (["like_current_song"], ["unlike_current_song"], ["is_liked"], ["make_playlist"], ["add_to_playlist"], ["remove_from_playlist"], ["delete_playlist"], ["about_song"], ["liked_songs_by"]):
+        if one_request and [name for name, _ in results] in (["like_current_song"], ["unlike_current_song"], ["is_liked"], ["make_playlist"], ["add_to_playlist"], ["remove_from_playlist"], ["delete_playlist"], ["rename_playlist"], ["about_song"], ["liked_songs_by"]):
             reply = {"role": "assistant", "content": results[0][1].removeprefix(results[0][0] + " failed: ").replace("Rori's", "your").replace("Rori has", "You have")}
             show(reply["content"])
             break

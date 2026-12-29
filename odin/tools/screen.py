@@ -57,7 +57,7 @@ RETURN = 36  # the Return key's number on a Mac keyboard
 
 def send_key(app_number, letter, key_number=0):
     # sent to one app only, so it can't end up in whatever Rori is typing somewhere else
-    units = letter.encode("utf-16-le")
+    units = letter.encode("utf-16-le", "surrogatepass")
     for down in (True, False):
         key = cg.CGEventCreateKeyboardEvent(None, key_number, down)
         cg.CGEventKeyboardSetUnicodeString(key, len(units) // 2, units)
@@ -207,8 +207,10 @@ def read_app(app_name, item=None, action=None, words="", start=None):
             borrowed.append(empty)
             ax.AXUIElementSetAttributeValue(element, NAMES["AXValue"], empty)
             nudge_until(lambda: text(element, "AXValue") == "", 1)
-            for letter in words:
-                send_key(int(found[0]), letter)
+            # emojis are two halves inside, and Spotify only accepts them one half at a time
+            halves = words.encode("utf-16-le")
+            for i in range(0, len(halves), 2):
+                send_key(int(found[0]), halves[i:i + 2].decode("utf-16-le", "surrogatepass"))
             if nudge_until(lambda: text(element, "AXValue") == words, 1.5):
                 send_key(int(found[0]), "\r", RETURN)
                 return True

@@ -173,3 +173,11 @@ which songs by paramore are in my liked songs | liked_songs_by artist=paramore
 what paramore songs have i liked | liked_songs_by artist=paramore
 what songs by paramore do i have in my liked | liked_songs_by artist=paramore
 list my liked songs by paramore | liked_songs_by artist=paramore
+wait can you update the playlist title and add a mountain emoji to it? | rename_playlist emoji=mountain
+add a fire emoji to my gym playlist | rename_playlist name=gym emoji=fire
+put a red heart emoji in the title of my late night playlist | rename_playlist name=late night emoji=red heart
+add a skull emoji to it | rename_playlist emoji=skull
+rename my gym playlist to leg day | rename_playlist name=gym new_name=leg day
+rename the playlist to summer | rename_playlist new_name=summer
+change the name of my gym playlist to leg day | rename_playlist name=gym new_name=leg day
+change the playlist name to summer with a sun emoji | rename_playlist new_name=summer emoji=sun

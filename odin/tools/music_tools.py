@@ -2,6 +2,7 @@ import random
 import re
 import subprocess  # lets Python run terminal commands
 import time
+import unicodedata
 from difflib import SequenceMatcher  # scores how alike two pieces of text are
 from functools import wraps
 
@@ -734,6 +735,7 @@ def library_playlist(name):
 @put_back
 def play_playlist(name, everywhere=False):
     """Play a playlist: Rori's own first, then all of Spotify, unless Rori asked for a public one."""
+    global last_opened
     if simplify(name).removeprefix("my ") in ("liked songs", "liked", "likes", "saved songs"):
         return play_liked_songs()
     if not spotify_ready():
@@ -752,6 +754,8 @@ def play_playlist(name, everywhere=False):
         return f"Couldn't find a playlist called {name}. Nothing new is playing."
     # "Party🎉" would be read out loud, so keep only words
     title = "".join(c for c in button["name"].split(" ", 1)[1] if c.isalnum() or c in " '’.&-,!?").strip()
+    if where == "Rori's playlist":
+        last_opened = button["name"].split(" ", 1)[1]
     if button["name"].startswith("Play"):
         before = now_playing()[1]
         if not press("Spotify", button):
@@ -801,12 +805,34 @@ def spoken(name):
     return "".join(c for c in name if c.isalnum() or c in " '\u2019.&-,!?#/").strip() or "that playlist"
 
 
+def page_title():
+    """The name of the playlist that's open, or "" if it's some other page."""
+    page = next((x["name"] for x in read_part("page") if is_part(x, "page")), "")
+    return page.rsplit(" - playlist by ", 1)[0] if " - playlist by " in page else ""
+
+
+def open_details(playlist):
+    """Open "Edit details" on the playlist that's open. Returns the box its name goes in, or None."""
+    edit = wait_for_page(lambda: next((x for x in read_part("page") if x["role"] == "AXButton"
+                                       and x["name"].startswith(playlist) and x["name"].endswith("Edit details")), None), 5)
+    return edit and press("Spotify", edit) and wait_until(lambda: menu_item(["Name"], "AXTextField"), 5)
+
+
+def close_details():
+    """Close "Edit details" without saving. A press can miss while the box is still opening, so make sure it's gone."""
+    def closed():
+        if not menu_item(["Edit details"], "AXHeading"):
+            return True
+        close = menu_item(["Close"], "AXButton")
+        if close:
+            press("Spotify", close)
+        return False
+
+    return bool(wait_until(closed, 6))
+
+
 def new_playlist(name):
     """Make an empty private playlist with this name. Returns None if it worked, or a sentence saying what went wrong."""
-    def page_title():
-        page = next((x["name"] for x in read_part("page") if is_part(x, "page")), "")
-        return page.rsplit(" - playlist by ", 1)[0] if " - playlist by " in page else ""
-
     before = page_title()
     create = menu_item(["Create"], "AXButton")
     choice = create and press("Spotify", create) and wait_for_page(lambda: menu_item(["Playlist"], "AXMenuItem"), 5)
@@ -821,9 +847,7 @@ def new_playlist(name):
     made_as = wait_for_page(made, 8)
     if not made_as:
         return "Pressed create, but can't tell if Spotify made the playlist. Check Spotify."
-    edit = wait_for_page(lambda: next((x for x in read_part("page") if x["role"] == "AXButton"
-                                       and x["name"].startswith(made_as) and x["name"].endswith("Edit details")), None), 5)
-    box = edit and press("Spotify", edit) and wait_until(lambda: menu_item(["Name"], "AXTextField"), 5)
+    box = open_details(made_as)
     # new playlists start public, and Rori wants them private
     private = box and menu_item(["Make private"], "AXButton")
     if private and press("Spotify", private):
@@ -834,16 +858,14 @@ def new_playlist(name):
             if wait_for_page(lambda: any(x["name"] == "Private Playlist" for x in read_part("page")), 4):
                 return None
             return f"Made a new playlist called {name}, but it might still be public. Check Spotify."
-    close = menu_item(["Close"], "AXButton") if menu_item(["Edit details"], "AXHeading") else None
-    if close:
-        press("Spotify", close)
+    close_details()
     return f"Made a new playlist but couldn't name it, so it's called {made_as}."
 
 
 @put_back
 def make_playlist(name):
     """Make an empty playlist, so Rori can add songs to it later."""
-    global last_playlist
+    global last_playlist, last_opened
     name = name.strip()
     if no_name(name):
         return "No playlist was made, because it needs a name. Ask what to call it."
@@ -858,7 +880,7 @@ def make_playlist(name):
         close()
     if simplify(name) in map(simplify, names):
         return f"Rori already has a playlist called {spoken(name)}, so no new one was made."
-    last_playlist = name
+    last_playlist = last_opened = name
     return new_playlist(name) or f"Made a new private playlist called {name}. It's empty for now."
 
 
@@ -915,7 +937,7 @@ def playlist_menu(song_id, track):
 @put_back
 def add_to_playlist(name):
     """Add the song that's playing to one of Rori's playlists, and make the playlist if there isn't one."""
-    global last_playlist
+    global last_playlist, last_opened
     name = re.sub(r"\s+playlist$", "", name.strip(), flags=re.I)
     if simplify(name).removeprefix("my ") in ("liked songs", "liked", "likes", "saved songs", "favorites"):
         return like_current_song()
@@ -936,7 +958,7 @@ def add_to_playlist(name):
         return f"Couldn't open Spotify's playlist menu for {track}, so nothing was added."
     found = match_playlist([x["name"] for x in playlists], name)
     is_new = not found
-    last_playlist = found or name
+    last_playlist = last_opened = found or name
     if is_new:
         close()
         problem = new_playlist(name)
@@ -973,6 +995,7 @@ def add_to_playlist(name):
     return (f"Made a new playlist called {found}, but c" if is_new else "C") + f"ouldn't add {track} to it."
 
 
+last_opened = ""  # also counts playlists that were only played. Just for renaming, so "delete that playlist" never means one of those
 last_playlist = ""  # so "remove the songs from it" works after ODIN just used a playlist
 
 
@@ -1071,7 +1094,7 @@ def remove_row(playlist, options):
 @put_back
 def remove_from_playlist(name="", everything_in_it=False):
     """Take the song that's playing out of a playlist, or every song. The playlist itself stays."""
-    global last_playlist
+    global last_playlist, last_opened
     name = name or last_playlist
     if not name:
         return "It's not clear which playlist, so nothing was removed. Ask which one."
@@ -1084,7 +1107,7 @@ def remove_from_playlist(name="", everything_in_it=False):
     playlist, problem = open_playlist(name, exact=everything_in_it)
     if problem:
         return problem
-    last_playlist = playlist
+    last_playlist = last_opened = playlist
     loaded = wait_for_page(lambda: playlist_songs(playlist), 5)
     if not loaded:
         return f"{spoken(playlist)} is already empty, or its songs didn't load. Nothing was removed."
@@ -1117,10 +1140,61 @@ def remove_from_playlist(name="", everything_in_it=False):
     return f"Removed {removed} songs from {spoken(playlist)}, then got stuck, so some are still there."
 
 
+# the ones people ask for most. Unicode's own names are odd ("HEAVY BLACK HEART"), so these come first
+EMOJIS = {"mountain": "\U0001F3D4", "heart": "\u2764\ufe0f", "red heart": "\u2764\ufe0f", "fire": "\U0001F525", "sun": "\U0001F31E", "moon": "\U0001F319",
+          "star": "\u2B50", "car": "\U0001F697", "rain": "\U0001F327\ufe0f", "music": "\U0001F3B5", "crying": "\U0001F62D", "sad": "\U0001F622",
+          "happy": "\U0001F60A", "skull": "\U0001F480", "flower": "\U0001F338", "gym": "\U0001F4AA", "beach": "\U0001F3D6\ufe0f", "night": "\U0001F303",
+          "party": "\U0001F389", "snow": "\u2744\ufe0f", "cloud": "\u2601\ufe0f", "lightning": "\u26A1", "wave": "\U0001F30A", "headphones": "\U0001F3A7"}
+
+
+def find_emoji(words):
+    """"mountain" -> the mountain emoji, or None. If Rori typed a real emoji, that's the answer."""
+    if words and all(unicodedata.category(c) in ("So", "Mn", "Cf", "Sk") for c in words):
+        return words
+    want = simplify(words)
+    if want in EMOJIS or want.removesuffix("s") in EMOJIS:
+        return EMOJIS.get(want) or EMOJIS[want.removesuffix("s")]
+    found = [(name, chr(n)) for n in range(0x1F300, 0x1FAFF) if (name := unicodedata.name(chr(n), ""))
+             and want and set(want.upper().split()) <= set(name.replace("-", " ").split())]
+    return min(found, key=lambda pair: len(pair[0]))[1] if found else None
+
+
+@put_back
+def rename_playlist(name="", new_name="", emoji=""):
+    """Change a playlist's name, or add an emoji to the end of it. With no name, it's the last playlist Rori used."""
+    global last_playlist, last_opened
+    name = name or last_opened or last_playlist
+    if not name:
+        return "Which playlist? Say it with the name, like: add a mountain emoji to my gym playlist."
+    if simplify(name).removeprefix("my ") in ("liked songs", "liked", "likes", "saved songs", "your episodes"):
+        return "Spotify doesn't let anyone rename that one."
+    symbol = find_emoji(emoji) if emoji else ""
+    if emoji and not symbol:
+        return f"I don't know a {emoji} emoji, so nothing was renamed. You can paste the emoji itself instead."
+    if not spotify_ready():
+        return "Couldn't read Spotify, so nothing was renamed."
+    playlist, problem = open_playlist(name)
+    if problem:
+        return problem.replace("removed", "renamed")
+    new = f"{new_name.strip() or playlist} {symbol}".strip()
+    if new == playlist or (symbol and not new_name and playlist.rstrip("\ufe0f").endswith(symbol.rstrip("\ufe0f"))):
+        return f"{spoken(playlist)} already has that name, so nothing changed."
+    if len(new) > 100:
+        return "Spotify only allows 100 characters in a name, so nothing was renamed."
+    box = open_details(playlist)
+    if not box:
+        return f"Couldn't edit {spoken(playlist)}. It may be someone else's playlist."
+    if type_into("Spotify", box, new) and wait_for_page(lambda: page_title() == new, 6):  # typing ends with Return, which saves it
+        last_playlist = last_opened = new
+        return f"Added the {emoji} emoji to {spoken(playlist)}." if symbol and not new_name else f"Renamed {spoken(playlist)} to {new}."
+    close_details()
+    return f"Tried to rename {spoken(playlist)}, but can't tell if it worked. Check Spotify."
+
+
 @put_back
 def delete_playlist(name=""):
     """Delete one of Rori's playlists. Needs its exact name, because it can't be undone from here."""
-    global last_playlist
+    global last_playlist, last_opened
     name = name or last_playlist
     if not name:
         return "It's not clear which playlist, so nothing was deleted. Ask which one."
@@ -1157,6 +1231,8 @@ def delete_playlist(name=""):
     if wait_for_page(gone, 8) and not time.sleep(0.5) and wait_for_page(gone, 4):
         if last_playlist == playlist:
             last_playlist = ""
+        if last_opened == playlist:
+            last_opened = ""
         return f"Deleted Rori's playlist {spoken(playlist)}."
     return f"Pressed delete on {spoken(playlist)}, but it still shows in Spotify. Check there."
 

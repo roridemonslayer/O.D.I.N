@@ -97,7 +97,7 @@ def quick_command(text):
 
 def has_name(found):
     """True if a command has a song, artist, playlist or app name in it. "them" isn't one."""
-    return bool(found) and any(key in ("name", "title", "artist") and value != "them"
+    return bool(found) and any(key in ("name", "new_name", "title", "artist") and value != "them"
                                for c in found["tool_calls"] for key, value in c["function"]["arguments"].items())
 
 
@@ -195,6 +195,22 @@ def read_command(text):
             return call("remove_from_playlist", {"name": as_typed(found[1] or found[2], text)})
         return None
     # "make a playlist called gym", "add this song to my gym playlist", or both at once
+    # "rename my gym playlist to leg day", "update the playlist title and add a mountain emoji to it"
+    which = r"(?:(?:the|my|this|that) playlist|it|(?:my |the )?(?:playlist (?:called |named )?(?P<a>.+?)|(?P<b>.+?) playlist))"
+    label = r"(?:'?s)?(?: (?:title|name))?"
+    for pattern in (rf"rename {which} (?:to|as) (?P<new>.+)",
+                    rf"(?:change|update|edit|set) (?:the )?(?:title|name) (?:of|for|on) {which} to (?P<new>.+)",
+                    rf"(?:change|update|edit|set) {which}(?:'?s)? (?:title|name) to (?P<new>.+)",
+                    rf"(?:(?:change|update|edit) (?:(?:the )?(?:title|name) (?:of|for|on) )?{which}{label},? (?:and|to) )(?:add|put|have|include) (?:a |an |the )?(?P<emoji>.+?) emoji(?: (?:to|in|on|at|after|next to) .*)?",
+                    rf"(?:add|put) (?:a |an |the )?(?P<emoji>.+?) emoji (?:to|in|on|at the end of|next to|after) (?:(?:the )?(?:title|name) (?:of|for) )?{which}{label}"):
+        if not (found := re.fullmatch(pattern, said)):
+            continue
+        part = found.groupdict()
+        new, emoji = part.get("new") or "", part.get("emoji") or ""
+        if ending := re.fullmatch(r"(.+?) (?:with|and) (?:a |an |the )?(\S+(?: \S+)?) emoji(?: at the end)?", new):
+            new, emoji = ending[1], ending[2]
+        args = {"name": as_typed(part.get("a") or part.get("b") or "", text), "new_name": as_typed(new, text), "emoji": emoji}
+        return call("rename_playlist", {k: v for k, v in args.items() if v})
     song = r"(?:this|it|that|(?:this|that|the|the current) (?:song|track|one))"
     make = r"(?:make|create|start) (?:me )?(?:a |another )?(?:new )?(?:spotify )?playlist (?:called|named|for) "
     if found := re.fullmatch(rf"{make}(.+?),? (?:and|then|and then) (?:add|put|throw) {song} (?:to|in|into|on|onto) (?:it|there)", said):
